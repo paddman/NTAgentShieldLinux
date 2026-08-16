@@ -53,6 +53,8 @@ func NewWithOptions(options Options) *Engine {
 			defenseEvasionRule{},
 			webShellWriteRule{},
 			nativeHighSignalRule{},
+			linuxDetectionPack{},
+			newLinuxCorrelationRule(),
 			newInventoryDriftRule(),
 		},
 		auth: newAuthFailureTracker(options.AuthFailureThreshold, options.AuthFailureWindow),

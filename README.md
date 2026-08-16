@@ -56,6 +56,7 @@ flowchart LR
 - Linux CO-RE eBPF sensor สำหรับ process/TCP/file/privilege/module/namespace telemetry พร้อม health และ fallback เฉพาะ auditd/journald ที่ตั้งค่าไว้เมื่อ BTF หรือ capability ไม่พร้อม
 - Parsers สำหรับ IIS W3C, Nginx combined, MySQL general log, Syslog, normalized JSON และ raw text
 - Deterministic detections สำหรับ prompt injection ใน telemetry, encoded PowerShell, web-worker-to-shell, path traversal, high-risk SQL, security-control disabling, webroot writes และ authentication bursts
+- Linux offline detection pack สำหรับ web-service shell, download-pipe-shell, reverse shell, drop-then-execute, temporary execution, persistence/privilege/control tampering, credential access, container escape และ bounded mass-file modification correlation พร้อมคำอธิบายไทย/อังกฤษและ typed response recommendation ที่ยังต้องผ่าน signed approval
 - Native high-signal detections สำหรับ log clear, process tampering, remote thread, scheduled task, service creation, account creation, audit disabling และ SELinux denial
 - Inventory drift detection สำหรับ service ใหม่/startup mode, listener ใหม่, software ใหม่ และ suspicious process ancestry
 - Code-security scanner สำหรับ secret, command execution, dynamic evaluation, SQL concatenation, TLS bypass, unsafe deserialization, Docker/GitHub Actions และ PHP web-shell patterns
@@ -266,7 +267,7 @@ CI ทดสอบ Python บน Linux และ Go Agent บน Linux/Windows �
 ## ขอบเขตถัดไป
 
 - Windows ETW collector สำหรับ telemetry ที่ละเอียดขึ้น
-- Linux eBPF telemetry สำหรับ process/network/file activity แบบ kernel-level
+- Linux detection tuning, optional privileged sensor integration tests และ distribution compatibility coverage
 - Automatic client-certificate renewal และ operator-facing Agent revocation/fleet state
 - Signed policy distribution พร้อม version, rollback protection และ signed update
 - Disk-budget/retention policy และ signed bulk envelope สำหรับ high-EPS telemetry

@@ -191,23 +191,27 @@ func (e *Event) Prepare() {
 }
 
 type Finding struct {
-	SchemaVersion    string                 `json:"schema_version"`
-	ID               string                 `json:"id"`
-	Timestamp        time.Time              `json:"timestamp"`
-	RuleID           string                 `json:"rule_id"`
-	Title            string                 `json:"title"`
-	Description      string                 `json:"description"`
-	Severity         Severity               `json:"severity"`
-	Confidence       int                    `json:"confidence"`
-	Category         string                 `json:"category"`
-	TenantID         string                 `json:"tenant_id,omitempty"`
-	AgentID          string                 `json:"agent_id,omitempty"`
-	Asset            Asset                  `json:"asset,omitempty"`
-	EvidenceEventIDs []string               `json:"evidence_event_ids"`
-	MITRETactics     []string               `json:"mitre_tactics,omitempty"`
-	MITRETechniques  []string               `json:"mitre_techniques,omitempty"`
-	Attributes       map[string]interface{} `json:"attributes,omitempty"`
-	RecommendedSteps []string               `json:"recommended_steps,omitempty"`
+	SchemaVersion       string                 `json:"schema_version"`
+	ID                  string                 `json:"id"`
+	Timestamp           time.Time              `json:"timestamp"`
+	RuleID              string                 `json:"rule_id"`
+	Title               string                 `json:"title"`
+	TitleTH             string                 `json:"title_th,omitempty"`
+	Description         string                 `json:"description"`
+	DescriptionTH       string                 `json:"description_th,omitempty"`
+	Severity            Severity               `json:"severity"`
+	Confidence          int                    `json:"confidence"`
+	Category            string                 `json:"category"`
+	TenantID            string                 `json:"tenant_id,omitempty"`
+	AgentID             string                 `json:"agent_id,omitempty"`
+	Asset               Asset                  `json:"asset,omitempty"`
+	EvidenceEventIDs    []string               `json:"evidence_event_ids"`
+	MITRETactics        []string               `json:"mitre_tactics,omitempty"`
+	MITRETechniques     []string               `json:"mitre_techniques,omitempty"`
+	Attributes          map[string]interface{} `json:"attributes,omitempty"`
+	RecommendedSteps    []string               `json:"recommended_steps,omitempty"`
+	ProcessTree         []ProcessContext       `json:"process_tree,omitempty"`
+	RecommendedResponse string                 `json:"recommended_response,omitempty"`
 }
 
 func NewFinding(event Event, ruleID, title, description, category string, severity Severity, confidence int) Finding {
@@ -217,7 +221,7 @@ func NewFinding(event Event, ruleID, title, description, category string, severi
 	if confidence > 100 {
 		confidence = 100
 	}
-	return Finding{
+	finding := Finding{
 		SchemaVersion:    SchemaVersion,
 		ID:               NewID("fnd"),
 		Timestamp:        time.Now().UTC(),
@@ -233,6 +237,10 @@ func NewFinding(event Event, ruleID, title, description, category string, severi
 		EvidenceEventIDs: []string{event.ID},
 		Attributes:       map[string]interface{}{},
 	}
+	if event.Process.PID != 0 || event.Process.ProcessGUID != "" || event.Process.Image != "" || event.Process.CommandLine != "" {
+		finding.ProcessTree = []ProcessContext{event.Process}
+	}
+	return finding
 }
 
 type ActionRisk string

@@ -70,6 +70,7 @@ Every event, finding, policy, action, model request, and audit record must carry
 - The journal is not encrypted at rest and is not anchored externally.
 - File-tail offsets are in memory; restarts can intentionally start at configured end/beginning but do not persist exact cursors.
 - Linux eBPF is restricted to a fixed embedded CO-RE tracepoint object. The loader requires kernel BTF and narrow telemetry capabilities; it rejects all remote programs, filters, and attach-point input. A failure falls back only to configured auditd/journald collectors, never a shell. Windows ETW remains outside this Linux-first work.
+- Linux detections consume telemetry only as untrusted evidence. Stateful rules have fixed TTL/cardinality/path limits and deterministic eviction, preventing attacker-controlled event volume from creating unbounded correlation state. A finding's typed response name is advisory metadata and cannot create an approval, lease, action argument, or execution request.
 - Detection rules are compiled into the binary and not signed separately.
 - No privileged response broker exists yet.
 - AI output is redacted with the same general redactor but requires stronger output DLP before production.

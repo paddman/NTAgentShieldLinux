@@ -54,7 +54,7 @@ Each JSONL record contains sequence, timestamp, type, previous hash, payload has
 
 ### Detection engine
 
-Detections are deterministic and evidence-backed. Stateful correlation currently includes authentication bursts. Planned engines add Sigma conversion, YARA/YARA-X, eBPF/ETW behavior sequences, per-asset baselines, and cross-host graphs.
+Detections are deterministic and evidence-backed. Stateful correlation includes authentication bursts plus Linux file-drop-to-execution and mass-file-modification sequences. Linux correlation is offline and bounded: 2,048 drop paths for 10 minutes, and 1,024 process identities with at most 128 paths each in a 60-second window. Oldest-time/lexical eviction makes capacity behavior reproducible. Findings carry bilingual explanations, MITRE mappings, evidence/process context, investigation steps, and a typed response recommendation; the recommendation has no execution authority. Planned engines add Sigma conversion, YARA/YARA-X, broader ETW behavior sequences, per-asset baselines, and cross-host graphs.
 
 ### Code scanner
 

@@ -6,6 +6,8 @@ NTAgentShield is an installable AI-assisted security operator for servers and en
 
 On Linux, the product uses bounded `/proc`, auditd/journald, and a fixed CO-RE eBPF sensor as evidence sources. The eBPF module is telemetry-only: it has no remote program input, generic shell, or response authority.
 
+The Linux endpoint also evaluates an offline deterministic behavior pack covering execution, persistence, privilege escalation, defense evasion, credential access, container escape, command-and-control, and ransomware precursors. Short sequence correlations are explicitly memory- and time-bounded. Their typed response recommendations remain advisory until the existing signed policy and approval flow authorizes an exact action.
+
 ## Primary users
 
 - Organizations without a 24×7 SOC.

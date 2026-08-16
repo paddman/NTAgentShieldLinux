@@ -262,6 +262,14 @@ The deterministic engine raises dedicated findings for:
 
 These detections produce findings, not automatic containment. Response still requires deterministic policy and, for state-changing actions, an exact action approval.
 
+### Offline Linux detection pack
+
+The Linux pack evaluates normalized auditd, journald, process-graph, network-inventory, and eBPF evidence locally. It covers web-service-to-shell, `curl`/`wget` piped to an interpreter, reverse-shell primitives and shell network connections, execution from temporary paths, systemd/cron/SSH/PAM/dynamic-linker persistence, user/group and defensive-control changes, security-log deletion/truncation, unusual kernel-module loads, sensitive credential access, container-escape indicators, and NTAgentShield tampering.
+
+Two sequence rules keep bounded local state. File-drop-to-execution retains at most 2,048 normalized paths for 10 minutes. Mass-file modification retains at most 1,024 process identities and 128 distinct paths per process in a 60-second window, alerting at 32 paths. Capacity eviction is deterministic by oldest timestamp and lexical key. State is derived only from untrusted local evidence and cannot supply an instruction, response argument, filter, or program.
+
+Every Linux finding includes stable rule metadata, English and Thai explanations, severity/confidence, MITRE mappings, evidence IDs, a process-tree slot, investigation guidance, and one typed response recommendation. A recommendation is descriptive evidence only: execution still requires the Response Broker, exact action digest, signed policy, short-lived approval lease, and local validation.
+
 ## Operational checks
 
 Validate configuration:
@@ -295,4 +303,4 @@ go run ./cmd/ntagentshieldctl verify-store --path <data_dir>/evidence.journal.js
 - Windows XML rendering varies by provider and locale; normalized fields are extracted from provider data first, with rendered text retained as evidence.
 - Journald field availability depends on permissions and source service.
 - auditd serial assembly waits up to `assembly_timeout` for a completed group. Missing records are retained as explicitly partial evidence; cross-host correlation is out of scope.
-- Kernel-level ETW/eBPF sensors and production response adapters remain separate milestones.
+- Windows kernel-level ETW and production Linux response adapters remain separate milestones.

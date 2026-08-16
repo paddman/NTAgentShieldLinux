@@ -10,7 +10,9 @@
     "timestamp": {"type": "string", "format": "date-time"},
     "rule_id": {"type": "string"},
     "title": {"type": "string"},
+    "title_th": {"type": "string"},
     "description": {"type": "string"},
+    "description_th": {"type": "string"},
     "severity": {"enum": ["info", "low", "medium", "high", "critical"]},
     "confidence": {"type": "integer", "minimum": 0, "maximum": 100},
     "category": {"type": "string"},
@@ -21,7 +23,9 @@
     "mitre_tactics": {"type": "array", "items": {"type": "string"}},
     "mitre_techniques": {"type": "array", "items": {"type": "string"}},
     "attributes": {"type": "object"},
-    "recommended_steps": {"type": "array", "items": {"type": "string"}}
+    "recommended_steps": {"type": "array", "items": {"type": "string"}},
+    "process_tree": {"type": "array", "items": {"type": "object"}},
+    "recommended_response": {"enum": ["process.terminate", "process.terminate_tree", "host.isolate", "host.release", "firewall.block", "firewall.unblock", "firewall.port", "file.quarantine", "file.restore"]}
   },
   "additionalProperties": false
 }

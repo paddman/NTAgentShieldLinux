@@ -23,13 +23,15 @@ Status: **foundation implemented**
 
 ## PR 2: Native asset inventory and endpoint telemetry
 
-Status: **Linux CO-RE eBPF foundation implemented; remaining collectors planned**
+Status: **Linux CO-RE eBPF foundation and offline Linux detection pack implemented; remaining collectors planned**
 
 - Windows Event Log and Sysmon collectors;
 - Linux journald and auditd collectors;
 - process, service, package, listening-port, user, and persistence inventory;
 - durable collector cursors and backpressure;
 - resource-budget telemetry.
+- bounded Linux drop/execute and mass-file-modification behavior correlation;
+- bilingual Linux findings with MITRE and typed-response investigation guidance.
 
 ## PR 3: Web, database, firewall, and container collectors
 

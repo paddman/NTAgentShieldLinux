@@ -287,7 +287,10 @@ func New(cfg config.Config, logger *log.Logger) (*Runtime, error) {
 				_ = journal.Close()
 				return nil, fmt.Errorf("initialize sensor helper timeout: %w", err)
 			}
-			client, err := sensoripc.NewClient(cfg.PrivilegeSeparation.SensorSocket, cfg.PrivilegeSeparation.MaxMessageBytes, 32, timeout, 100*time.Millisecond)
+			// Reuse the bounded collector interval while the sensor queue is idle.
+			// A non-empty queue is drained without waiting, so this limits idle IPC
+			// audit volume without throttling an active event stream.
+			client, err := sensoripc.NewClient(cfg.PrivilegeSeparation.SensorSocket, cfg.PrivilegeSeparation.MaxMessageBytes, 32, timeout, cfg.PollInterval)
 			if err != nil {
 				_ = journal.Close()
 				return nil, fmt.Errorf("initialize sensor helper client: %w", err)

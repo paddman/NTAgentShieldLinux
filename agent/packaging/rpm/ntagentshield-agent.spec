@@ -28,6 +28,7 @@ install -D -m 0755 agent/bin/ntagentshield-doctor %{buildroot}%{_bindir}/ntagent
 install -D -m 0644 agent/packaging/systemd/ntagentshield-agent.service %{buildroot}%{_unitdir}/ntagentshield-agent.service
 install -D -m 0644 agent/packaging/systemd/ntagentshield-sensor.service %{buildroot}%{_unitdir}/ntagentshield-sensor.service
 install -D -m 0644 agent/packaging/systemd/ntagentshield-response.service %{buildroot}%{_unitdir}/ntagentshield-response.service
+install -D -m 0644 agent/packaging/systemd/ntagentshield-tracefs.service %{buildroot}%{_unitdir}/ntagentshield-tracefs.service
 install -D -m 0640 agent/config/linux.example.json %{buildroot}%{_sysconfdir}/ntagentshield/agent.json
 install -D -m 0640 agent/policies/default-policy.json %{buildroot}%{_sysconfdir}/ntagentshield/policies/default-policy.json
 
@@ -68,3 +69,4 @@ setfacl -m u:ntagentshield-response:r %{_sysconfdir}/ntagentshield/agent.json %{
 %{_unitdir}/ntagentshield-agent.service
 %{_unitdir}/ntagentshield-sensor.service
 %{_unitdir}/ntagentshield-response.service
+%{_unitdir}/ntagentshield-tracefs.service

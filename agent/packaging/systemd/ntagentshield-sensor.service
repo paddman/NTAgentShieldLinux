@@ -1,16 +1,18 @@
 [Unit]
 Description=NTAgentShield restricted Linux telemetry sensor
 Documentation=https://github.com/paddman/NTAgentShieldLinux
-After=systemd-tmpfiles-setup.service
+Wants=ntagentshield-tracefs.service
+After=systemd-tmpfiles-setup.service ntagentshield-tracefs.service
 Before=ntagentshield-agent.service
 
 [Service]
 Type=simple
 User=ntagentshield-sensor
 Group=ntagentshield-ipc
+SupplementaryGroups=ntagentshield-sensor
 ExecStart=/usr/bin/ntagentshield-sensor --config /etc/ntagentshield/agent.json --allow-user ntagentshield-agent
 Restart=on-failure
-RestartSec=5s
+RestartSec=60s
 UMask=0007
 RuntimeDirectory=ntagentshield-sensor
 RuntimeDirectoryMode=0750

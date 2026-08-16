@@ -28,10 +28,17 @@ func main() {
 	configPath := flag.String("config", "/etc/ntagentshield/agent.json", "path to local Agent JSON configuration")
 	allowedUser := flag.String("allow-user", "ntagentshield-agent", "exact unprivileged core user allowed by SO_PEERCRED")
 	stateDir := flag.String("state-dir", "/run/ntagentshield-sensor", "ephemeral sensor process-context directory")
+	prepareTraceFS := flag.Bool("prepare-tracefs", false, "perform the fixed privileged tracefs remount and exit")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	if *showVersion {
 		_ = json.NewEncoder(os.Stdout).Encode(buildinfo.Current())
+		return
+	}
+	if *prepareTraceFS {
+		if err := ebpfsensor.PrepareTraceFS(); err != nil {
+			fatal("prepare fixed tracefs sensor access", err)
+		}
 		return
 	}
 	cfg, err := config.Load(*configPath)
@@ -88,7 +95,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := sensor.Start(ctx, broker.Add); err != nil {
-		fatal("load fixed CO-RE sensor", err)
+		logger.Printf("fixed CO-RE sensor unavailable: %v; auditd/journald fallback remains active", err)
 	}
 	go reconcile(ctx, graph, cfg.ProcessGraph.ReconcileInterval, logger)
 	logger.Printf("starting telemetry-only helper socket=%s allowed_uid=%d", cfg.PrivilegeSeparation.SensorSocket, uid)

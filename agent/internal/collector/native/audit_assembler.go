@@ -78,7 +78,12 @@ func newAuditAssembler(options AuditAssemblerOptions) (*auditAssembler, error) {
 
 func parseAuditRecord(line string) (auditRecord, error) {
 	fields := parseAuditFields(line)
-	timestamp, serial := auditTimestamp(fields["msg"])
+	// Parse the kernel audit envelope from the complete record. USER_CMD and
+	// several authentication records can contain a second msg= field whose
+	// application payload legitimately overwrites fields["msg"]. That payload
+	// must never be allowed to hide the serial used for assembly and cursor
+	// ordering.
+	timestamp, serial := auditTimestamp(line)
 	if serial == "" || serial == "unknown" {
 		return auditRecord{}, fmt.Errorf("audit record has no serial")
 	}

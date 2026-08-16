@@ -130,6 +130,20 @@ func TestAuditAssemblerSupportsRequiredRecordFamilies(t *testing.T) {
 	}
 }
 
+func TestParseAuditRecordUsesKernelEnvelopeWithDuplicateMessageField(t *testing.T) {
+	line := `type=USER_CMD msg=audit(1786017600.250:1201): pid=31 uid=1000 auid=1000 msg='cwd="/srv/app" cmd=/usr/bin/id terminal=pts/1 res=success'`
+	record, err := parseAuditRecord(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.Serial != "1201" || !record.Timestamp.Equal(time.Unix(1786017600, 250000000).UTC()) {
+		t.Fatalf("unexpected audit envelope: serial=%q timestamp=%s", record.Serial, record.Timestamp)
+	}
+	if record.Fields["msg"] == "" || strings.Contains(record.Fields["msg"], "audit(") {
+		t.Fatalf("expected the application msg field to remain available as evidence: %#v", record.Fields)
+	}
+}
+
 func TestAuditAssemblerDeterministicAcrossRecordOrder(t *testing.T) {
 	lines := []string{
 		`type=SYSCALL msg=audit(1786017600.000:900): syscall=59 success=yes pid=20 exe="/bin/sh"`,

@@ -193,6 +193,23 @@ Current mappings include:
 
 The agent identity needs read access to the audit log and execute/search permission on parent directories. Prefer ACLs or a narrowly scoped service capability over making the entire process unrestricted. Keep audit log rotation settings compatible with inode/offset tracking.
 
+## Linux process graph
+
+The Linux-only process graph reads fixed `/proc` files directly; it does not invoke a shell or accept remote filters. It emits recovered `process.start` and inferred `process.exit` evidence, then checkpoints its graph only after those events and findings are journaled.
+
+```json
+"process_graph": {
+  "enabled": true,
+  "reconcile_interval": "30s",
+  "max_processes": 4096,
+  "max_exited_processes": 2048,
+  "max_command_line_bytes": 4096,
+  "max_executable_hash_bytes": 134217728
+}
+```
+
+Each node includes a process GUID derived from the boot hash, PID, and start ticks; parent GUID; executable, command line, UID/EUID/GID/EGID, username, login/session identifiers, namespaces, cgroup/container ID, capability masks, executable SHA-256 plus inode/device, and start/stop timestamps. Command lines are redacted before the graph checkpoint is persisted. Permission-denied, disappearing, or scan-capped processes are not treated as exits. Commands and state are bounded; executable hashing is skipped above the configured cap rather than reading an unlimited file.
+
 ## High-signal native detections
 
 The deterministic engine raises dedicated findings for:

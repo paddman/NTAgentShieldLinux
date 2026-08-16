@@ -76,6 +76,9 @@ type Actor struct {
 type ProcessContext struct {
 	PID               int    `json:"pid,omitempty"`
 	PPID              int    `json:"ppid,omitempty"`
+	ProcessGUID       string `json:"process_guid,omitempty"`
+	ParentProcessGUID string `json:"parent_process_guid,omitempty"`
+	StartTimeTicks    uint64 `json:"start_time_ticks,omitempty"`
 	Image             string `json:"image,omitempty"`
 	ParentImage       string `json:"parent_image,omitempty"`
 	CommandLine       string `json:"command_line,omitempty"`

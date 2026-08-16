@@ -94,6 +94,17 @@ type Inventory struct {
 	MaxItems         int    `json:"max_items"`
 }
 
+// ProcessGraph controls the local Linux-only /proc reconciliation loop. It is
+// telemetry only: values here cannot authorize response actions or load code.
+type ProcessGraph struct {
+	Enabled                bool   `json:"enabled"`
+	ReconcileInterval      string `json:"reconcile_interval"`
+	MaxProcesses           int    `json:"max_processes"`
+	MaxExitedProcesses     int    `json:"max_exited_processes"`
+	MaxCommandLineBytes    int    `json:"max_command_line_bytes"`
+	MaxExecutableHashBytes int64  `json:"max_executable_hash_bytes"`
+}
+
 // Detection controls the local deterministic detector. These settings only
 // affect alerting; they never authorize a containment or other state change.
 type Detection struct {
@@ -131,6 +142,7 @@ type Config struct {
 	AI            AI             `json:"ai"`
 	Detection     Detection      `json:"detection"`
 	Inventory     Inventory      `json:"inventory"`
+	ProcessGraph  ProcessGraph   `json:"process_graph"`
 	Transport     Transport      `json:"transport"`
 	Central       Central        `json:"central"`
 }
@@ -163,6 +175,14 @@ func Default() Config {
 			IncludeListeners: true,
 			IncludeSoftware:  true,
 			MaxItems:         512,
+		},
+		ProcessGraph: ProcessGraph{
+			Enabled:                true,
+			ReconcileInterval:      "30s",
+			MaxProcesses:           4096,
+			MaxExitedProcesses:     2048,
+			MaxCommandLineBytes:    4096,
+			MaxExecutableHashBytes: 128 * 1024 * 1024,
 		},
 		Transport: Transport{
 			Enabled:            false,
@@ -247,6 +267,24 @@ func (c *Config) applyDefaults(configPath string) {
 	}
 	if c.Inventory.MaxItems <= 0 {
 		c.Inventory.MaxItems = 512
+	}
+	if c.ProcessGraph.ReconcileInterval == "" {
+		c.ProcessGraph.ReconcileInterval = "30s"
+	}
+	if c.ProcessGraph.MaxProcesses <= 0 {
+		c.ProcessGraph.MaxProcesses = 4096
+	}
+	if c.ProcessGraph.MaxExitedProcesses < 0 {
+		c.ProcessGraph.MaxExitedProcesses = 0
+	}
+	if c.ProcessGraph.MaxExitedProcesses == 0 {
+		c.ProcessGraph.MaxExitedProcesses = 2048
+	}
+	if c.ProcessGraph.MaxCommandLineBytes <= 0 {
+		c.ProcessGraph.MaxCommandLineBytes = 4096
+	}
+	if c.ProcessGraph.MaxExecutableHashBytes <= 0 {
+		c.ProcessGraph.MaxExecutableHashBytes = 128 * 1024 * 1024
 	}
 	if c.Transport.CertFile == "" {
 		c.Transport.CertFile = "certs/client.crt"
@@ -415,6 +453,30 @@ func (c Config) Validate() error {
 		}
 		if c.Inventory.MaxItems < 1 || c.Inventory.MaxItems > 10000 {
 			return errors.New("inventory.max_items must be between 1 and 10000")
+		}
+	}
+	if c.ProcessGraph.Enabled {
+		interval, err := time.ParseDuration(c.ProcessGraph.ReconcileInterval)
+		if err != nil {
+			return fmt.Errorf("invalid process_graph.reconcile_interval: %w", err)
+		}
+		if interval < time.Second || interval > time.Hour {
+			return errors.New("process_graph.reconcile_interval must be between 1s and 1h")
+		}
+		if c.ProcessGraph.MaxProcesses < 1 || c.ProcessGraph.MaxProcesses > 16384 {
+			return errors.New("process_graph.max_processes must be between 1 and 16384")
+		}
+		if c.ProcessGraph.MaxExitedProcesses < 0 || c.ProcessGraph.MaxExitedProcesses > 16384 {
+			return errors.New("process_graph.max_exited_processes must be between 0 and 16384")
+		}
+		if c.ProcessGraph.MaxCommandLineBytes < 256 || c.ProcessGraph.MaxCommandLineBytes > 64*1024 {
+			return errors.New("process_graph.max_command_line_bytes must be between 256 and 65536")
+		}
+		if c.ProcessGraph.MaxExecutableHashBytes < 1024*1024 || c.ProcessGraph.MaxExecutableHashBytes > 1024*1024*1024 {
+			return errors.New("process_graph.max_executable_hash_bytes must be between 1048576 and 1073741824")
+		}
+		if int64(c.ProcessGraph.MaxProcesses+c.ProcessGraph.MaxExitedProcesses)*int64(c.ProcessGraph.MaxCommandLineBytes) > 48*1024*1024 {
+			return errors.New("process_graph retained command-line memory budget exceeds 48 MiB")
 		}
 	}
 	if c.Detection.AuthFailureThreshold < 2 || c.Detection.AuthFailureThreshold > 100 {

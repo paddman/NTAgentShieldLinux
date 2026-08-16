@@ -96,6 +96,9 @@ func TestLoadValidatesNativeSources(t *testing.T) {
 	if cfg.NativeSources[2].Path != filepath.Join(dir, "logs", "audit.log") {
 		t.Fatalf("audit path was not resolved: %s", cfg.NativeSources[2].Path)
 	}
+	if !cfg.ProcessGraph.Enabled || cfg.ProcessGraph.ReconcileInterval != "30s" || cfg.ProcessGraph.MaxProcesses != 4096 || cfg.ProcessGraph.MaxExitedProcesses != 2048 || cfg.ProcessGraph.MaxCommandLineBytes != 4096 || cfg.ProcessGraph.MaxExecutableHashBytes != 128*1024*1024 {
+		t.Fatalf("process graph defaults were not applied: %#v", cfg.ProcessGraph)
+	}
 }
 
 func TestLoadAppliesAndValidatesDetectionSettings(t *testing.T) {
@@ -162,6 +165,34 @@ func TestLoadRejectsUnsafeAuditPendingBatchBudget(t *testing.T) {
 	}
 	if _, err := Load(path); err == nil {
 		t.Fatal("expected unsafe pending audit batch budget to be rejected")
+	}
+}
+
+func TestLoadRejectsUnsafeProcessGraphBounds(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	content := `{
+		"poll_interval":"1s",
+		"api":{"enabled":false},
+		"process_graph":{"enabled":true,"reconcile_interval":"500ms","max_processes":4096,"max_exited_processes":2048,"max_command_line_bytes":4096,"max_executable_hash_bytes":134217728}
+	}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("expected unsafe process graph interval to be rejected")
+	}
+
+	content = `{
+		"poll_interval":"1s",
+		"api":{"enabled":false},
+		"process_graph":{"enabled":true,"reconcile_interval":"30s","max_processes":16384,"max_exited_processes":16384,"max_command_line_bytes":65536,"max_executable_hash_bytes":134217728}
+	}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("expected excessive process graph memory budget to be rejected")
 	}
 }
 

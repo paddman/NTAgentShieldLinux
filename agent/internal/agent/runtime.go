@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"sync/atomic"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/paddman/NTAgentShield/internal/enrollment"
 	"github.com/paddman/NTAgentShield/internal/inventory"
 	"github.com/paddman/NTAgentShield/internal/model"
+	"github.com/paddman/NTAgentShield/internal/processgraph"
 	"github.com/paddman/NTAgentShield/internal/redact"
 	"github.com/paddman/NTAgentShield/internal/store"
 	"github.com/paddman/NTAgentShield/internal/transport"
@@ -37,6 +39,8 @@ type Runtime struct {
 	inventoryCollector       *inventory.Collector
 	baselineStore            *baseline.Store
 	inventoryInterval        time.Duration
+	processGraph             *processgraph.Graph
+	processGraphInterval     time.Duration
 	transportOutbox          *transport.Outbox
 	transportSender          *transport.Sender
 	transportFlushInterval   time.Duration
@@ -47,11 +51,13 @@ type Runtime struct {
 	errorCount               atomic.Uint64
 	inventoryCount           atomic.Uint64
 	nativeEventCount         atomic.Uint64
+	processGraphEventCount   atomic.Uint64
 	transportSentCount       atomic.Uint64
 	transportDeadLetterCount atomic.Uint64
 	transportErrorCount      atomic.Uint64
 	certificateRenewalCount  atomic.Uint64
 	lastInventoryNano        atomic.Int64
+	lastProcessGraphNano     atomic.Int64
 	lastTransportSuccessNano atomic.Int64
 	lastCertificateRenewNano atomic.Int64
 	central                  *central.Client
@@ -78,6 +84,12 @@ type Status struct {
 	AIEnabled                bool           `json:"ai_enabled"`
 	InventoryEnabled         bool           `json:"inventory_enabled"`
 	InventoryRuns            uint64         `json:"inventory_runs"`
+	ProcessGraphEnabled      bool           `json:"process_graph_enabled"`
+	ProcessGraphEvents       uint64         `json:"process_graph_events"`
+	ProcessGraphActive       int            `json:"process_graph_active"`
+	ProcessGraphExited       int            `json:"process_graph_exited"`
+	ProcessGraphReconciles   uint64         `json:"process_graph_reconciliations"`
+	LastProcessGraphAt       *time.Time     `json:"last_process_graph_at,omitempty"`
 	LastInventoryAt          *time.Time     `json:"last_inventory_at,omitempty"`
 	InventoryInterval        string         `json:"inventory_interval,omitempty"`
 	TransportEnabled         bool           `json:"transport_enabled"`
@@ -192,6 +204,29 @@ func New(cfg config.Config, logger *log.Logger) (*Runtime, error) {
 		runtime.baselineStore = baselineStore
 		runtime.inventoryInterval = interval
 	}
+	if cfg.ProcessGraph.Enabled && goruntime.GOOS == "linux" {
+		interval, err := time.ParseDuration(cfg.ProcessGraph.ReconcileInterval)
+		if err != nil {
+			_ = journal.Close()
+			return nil, fmt.Errorf("initialize process graph interval: %w", err)
+		}
+		graph, err := processgraph.Open(processgraph.Options{
+			StatePath:              filepath.Join(cfg.DataDir, "process-graph.json"),
+			MaxProcesses:           cfg.ProcessGraph.MaxProcesses,
+			MaxExitedProcesses:     cfg.ProcessGraph.MaxExitedProcesses,
+			MaxCommandLineBytes:    cfg.ProcessGraph.MaxCommandLineBytes,
+			MaxExecutableHashBytes: cfg.ProcessGraph.MaxExecutableHashBytes,
+		})
+		if err != nil {
+			// A protected or unavailable /proc must not prevent the unprivileged
+			// core agent from running its other collectors. The graph is simply
+			// unavailable until permissions or the kernel view are repaired.
+			logger.Printf("Linux process graph unavailable: %v", err)
+		} else {
+			runtime.processGraph = graph
+			runtime.processGraphInterval = interval
+		}
+	}
 	if cfg.Transport.Enabled {
 		outbox, err := transport.OpenOutbox(cfg.DataDir)
 		if err != nil {
@@ -265,6 +300,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 		"inventory_enabled":       r.inventoryCollector != nil,
 		"signed_baseline_enabled": r.baselineStore != nil,
 		"inventory_interval":      r.cfg.Inventory.Interval,
+		"process_graph_enabled":   r.processGraph != nil,
 		"transport_enabled":       r.transportSender != nil,
 		"central_enabled":         r.central != nil,
 		"certificate_auto_renew":  r.cfg.Transport.AutoRenew,
@@ -299,6 +335,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 		r.logger.Printf("Central transport enabled url=%s", r.cfg.Central.URL)
 	}
 
+	r.collectProcessGraph(ctx, true)
 	r.collectInventory(ctx, true)
 	r.poll(ctx)
 	ticker := time.NewTicker(r.cfg.PollInterval)
@@ -314,6 +351,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 			}
 		case <-ticker.C:
 			r.poll(ctx)
+			r.collectProcessGraph(ctx, false)
 			r.collectInventory(ctx, false)
 		}
 	}
@@ -483,6 +521,33 @@ func (r *Runtime) collectInventory(ctx context.Context, force bool) {
 	r.logger.Printf("asset inventory collected processes=%t services=%t listeners=%t software=%t", r.cfg.Inventory.IncludeProcesses, r.cfg.Inventory.IncludeServices, r.cfg.Inventory.IncludeListeners, r.cfg.Inventory.IncludeSoftware)
 }
 
+func (r *Runtime) collectProcessGraph(ctx context.Context, force bool) {
+	if r.processGraph == nil || ctx.Err() != nil {
+		return
+	}
+	lastNano := r.lastProcessGraphNano.Load()
+	if !force && lastNano != 0 && time.Since(time.Unix(0, lastNano)) < r.processGraphInterval {
+		return
+	}
+	batch, err := r.processGraph.Reconcile(ctx)
+	if err != nil {
+		r.recordCollectorError("linux-process-graph", err)
+		return
+	}
+	for _, event := range batch.Events {
+		if _, err := r.process(event); err != nil {
+			r.recordCollectorError("linux-process-graph", err)
+			return
+		}
+		r.processGraphEventCount.Add(1)
+	}
+	if err := batch.Acknowledge(); err != nil {
+		r.recordCollectorError("linux-process-graph/checkpoint", err)
+		return
+	}
+	r.lastProcessGraphNano.Store(time.Now().UTC().UnixNano())
+}
+
 func (r *Runtime) recordCollectorError(collector string, err error) {
 	if err == nil {
 		return
@@ -497,6 +562,9 @@ func (r *Runtime) Ingest(_ context.Context, event model.Event) ([]model.Finding,
 }
 
 func (r *Runtime) process(event model.Event) ([]model.Finding, error) {
+	if r.processGraph != nil {
+		r.processGraph.Enrich(&event)
+	}
 	event.Prepare()
 	event.AgentID = r.cfg.AgentID
 	event.TenantID = r.cfg.TenantID
@@ -547,12 +615,20 @@ func (r *Runtime) Status() Status {
 	if r.inventoryCollector != nil {
 		sourceCount++
 	}
+	if r.processGraph != nil {
+		sourceCount++
+	}
 	var lastInventoryAt *time.Time
 	if lastNano := r.lastInventoryNano.Load(); lastNano != 0 {
 		value := time.Unix(0, lastNano).UTC()
 		lastInventoryAt = &value
 	}
 	var lastTransportSuccessAt *time.Time
+	var lastProcessGraphAt *time.Time
+	if lastNano := r.lastProcessGraphNano.Load(); lastNano != 0 {
+		value := time.Unix(0, lastNano).UTC()
+		lastProcessGraphAt = &value
+	}
 	if lastNano := r.lastTransportSuccessNano.Load(); lastNano != 0 {
 		value := time.Unix(0, lastNano).UTC()
 		lastTransportSuccessAt = &value
@@ -589,6 +665,10 @@ func (r *Runtime) Status() Status {
 		auditStats.IncompleteAssemblies += stats.IncompleteAssemblies
 		auditStats.DroppedRecords += stats.DroppedRecords
 	}
+	processGraphStats := processgraph.Stats{}
+	if r.processGraph != nil {
+		processGraphStats = r.processGraph.Stats()
+	}
 	return Status{
 		Status:                   "running",
 		AgentID:                  r.cfg.AgentID,
@@ -610,6 +690,12 @@ func (r *Runtime) Status() Status {
 		AIEnabled:                r.cfg.AI.Enabled,
 		InventoryEnabled:         r.inventoryCollector != nil,
 		InventoryRuns:            r.inventoryCount.Load(),
+		ProcessGraphEnabled:      r.processGraph != nil,
+		ProcessGraphEvents:       r.processGraphEventCount.Load(),
+		ProcessGraphActive:       processGraphStats.ActiveProcesses,
+		ProcessGraphExited:       processGraphStats.ExitedProcesses,
+		ProcessGraphReconciles:   processGraphStats.Reconciliations,
+		LastProcessGraphAt:       lastProcessGraphAt,
 		LastInventoryAt:          lastInventoryAt,
 		InventoryInterval:        r.cfg.Inventory.Interval,
 		TransportEnabled:         r.transportSender != nil,

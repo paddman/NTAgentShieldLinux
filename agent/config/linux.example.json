@@ -7,6 +7,14 @@
     "auth_failure_threshold": 6,
     "auth_failure_window": "5m"
   },
+  "process_graph": {
+    "enabled": true,
+    "reconcile_interval": "30s",
+    "max_processes": 4096,
+    "max_exited_processes": 2048,
+    "max_command_line_bytes": 4096,
+    "max_executable_hash_bytes": 134217728
+  },
   "inventory": {
     "enabled": true,
     "interval": "5m",

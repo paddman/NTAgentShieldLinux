@@ -26,6 +26,7 @@ import (
 	"github.com/paddman/NTAgentShield/internal/networkinventory"
 	"github.com/paddman/NTAgentShield/internal/processgraph"
 	"github.com/paddman/NTAgentShield/internal/redact"
+	ebpfsensor "github.com/paddman/NTAgentShield/internal/sensor/ebpf"
 	"github.com/paddman/NTAgentShield/internal/store"
 	"github.com/paddman/NTAgentShield/internal/transport"
 )
@@ -44,6 +45,8 @@ type Runtime struct {
 	processGraphInterval     time.Duration
 	processNetwork           *networkinventory.Collector
 	processNetworkInterval   time.Duration
+	ebpfSensor               *ebpfsensor.Sensor
+	ebpfFallbackReason       string
 	transportOutbox          *transport.Outbox
 	transportSender          *transport.Sender
 	transportFlushInterval   time.Duration
@@ -56,6 +59,7 @@ type Runtime struct {
 	nativeEventCount         atomic.Uint64
 	processGraphEventCount   atomic.Uint64
 	processNetworkEventCount atomic.Uint64
+	ebpfEventCount           atomic.Uint64
 	transportSentCount       atomic.Uint64
 	transportDeadLetterCount atomic.Uint64
 	transportErrorCount      atomic.Uint64
@@ -101,6 +105,16 @@ type Status struct {
 	ProcessNetworkScans      uint64         `json:"process_network_scans"`
 	ProcessNetworkWarnings   uint64         `json:"process_network_warnings"`
 	LastProcessNetworkAt     *time.Time     `json:"last_process_network_at,omitempty"`
+	EBPFSensorEnabled        bool           `json:"ebpf_sensor_enabled"`
+	EBPFEvents               uint64         `json:"ebpf_events"`
+	EBPFLoadedPrograms       int            `json:"ebpf_loaded_programs"`
+	EBPFAttachedHooks        int            `json:"ebpf_attached_hooks"`
+	EBPFRingBufferLoss       uint64         `json:"ebpf_ring_buffer_loss"`
+	EBPFParseErrors          uint64         `json:"ebpf_parse_errors"`
+	EBPFEventsPerSecond      uint64         `json:"ebpf_events_per_second"`
+	EBPFThrottledEvents      uint64         `json:"ebpf_throttled_events"`
+	EBPFLastEventAt          *time.Time     `json:"ebpf_last_event_at,omitempty"`
+	EBPFFallbackReason       string         `json:"ebpf_fallback_reason,omitempty"`
 	LastInventoryAt          *time.Time     `json:"last_inventory_at,omitempty"`
 	InventoryInterval        string         `json:"inventory_interval,omitempty"`
 	TransportEnabled         bool           `json:"transport_enabled"`
@@ -260,6 +274,20 @@ func New(cfg config.Config, logger *log.Logger) (*Runtime, error) {
 			}
 		}
 	}
+	if cfg.EBPFSensor.Enabled && goruntime.GOOS == "linux" {
+		if runtime.processGraph == nil {
+			runtime.ebpfFallbackReason = "process graph is unavailable"
+			logger.Printf("Linux eBPF sensor unavailable: process graph is not available; auditd/journald fallback continues")
+		} else {
+			sensor, err := ebpfsensor.New(runtime.processGraph, ebpfsensor.Options{RingBufferBytes: cfg.EBPFSensor.RingBufferBytes, MaxEventsPerSec: cfg.EBPFSensor.MaxEventsPerSec})
+			if err != nil {
+				runtime.ebpfFallbackReason = err.Error()
+				logger.Printf("Linux eBPF sensor unavailable: %v; auditd/journald fallback continues", err)
+			} else {
+				runtime.ebpfSensor = sensor
+			}
+		}
+	}
 	if cfg.Transport.Enabled {
 		outbox, err := transport.OpenOutbox(cfg.DataDir)
 		if err != nil {
@@ -324,6 +352,9 @@ func New(cfg config.Config, logger *log.Logger) (*Runtime, error) {
 }
 
 func (r *Runtime) Run(ctx context.Context) error {
+	if r.ebpfSensor != nil {
+		defer func() { _ = r.ebpfSensor.Close() }()
+	}
 	startup := map[string]interface{}{
 		"agent_id":                r.cfg.AgentID,
 		"tenant_id":               r.cfg.TenantID,
@@ -335,6 +366,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 		"inventory_interval":      r.cfg.Inventory.Interval,
 		"process_graph_enabled":   r.processGraph != nil,
 		"process_network_enabled": r.processNetwork != nil,
+		"ebpf_sensor_configured":  r.ebpfSensor != nil,
 		"transport_enabled":       r.transportSender != nil,
 		"central_enabled":         r.central != nil,
 		"certificate_auto_renew":  r.cfg.Transport.AutoRenew,
@@ -371,6 +403,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 
 	r.collectProcessGraph(ctx, true)
 	r.collectProcessNetwork(ctx, true)
+	r.startEBPFSensor(ctx)
 	r.collectInventory(ctx, true)
 	r.poll(ctx)
 	ticker := time.NewTicker(r.cfg.PollInterval)
@@ -611,6 +644,21 @@ func (r *Runtime) collectProcessNetwork(ctx context.Context, force bool) {
 	r.lastProcessNetworkNano.Store(time.Now().UTC().UnixNano())
 }
 
+func (r *Runtime) startEBPFSensor(ctx context.Context) {
+	if r.ebpfSensor == nil {
+		return
+	}
+	if err := r.ebpfSensor.Start(ctx, func(event model.Event) error {
+		if _, err := r.process(event); err != nil {
+			return err
+		}
+		r.ebpfEventCount.Add(1)
+		return nil
+	}); err != nil {
+		r.logger.Printf("Linux eBPF sensor unavailable: %v; auditd/journald fallback continues", err)
+	}
+}
+
 func (r *Runtime) recordCollectorError(collector string, err error) {
 	if err == nil {
 		return
@@ -684,6 +732,9 @@ func (r *Runtime) Status() Status {
 	if r.processNetwork != nil {
 		sourceCount++
 	}
+	if r.ebpfSensor != nil {
+		sourceCount++
+	}
 	var lastInventoryAt *time.Time
 	if lastNano := r.lastInventoryNano.Load(); lastNano != 0 {
 		value := time.Unix(0, lastNano).UTC()
@@ -744,6 +795,17 @@ func (r *Runtime) Status() Status {
 	if r.processNetwork != nil {
 		processNetworkStats = r.processNetwork.Stats()
 	}
+	ebpfHealth := ebpfsensor.Health{}
+	if r.ebpfSensor != nil {
+		ebpfHealth = r.ebpfSensor.Health()
+	} else if r.ebpfFallbackReason != "" {
+		ebpfHealth.FallbackReason = r.ebpfFallbackReason
+	}
+	var ebpfLastEventAt *time.Time
+	if !ebpfHealth.LastEventAt.IsZero() {
+		value := ebpfHealth.LastEventAt.UTC()
+		ebpfLastEventAt = &value
+	}
 	return Status{
 		Status:                   "running",
 		AgentID:                  r.cfg.AgentID,
@@ -777,6 +839,16 @@ func (r *Runtime) Status() Status {
 		ProcessNetworkScans:      processNetworkStats.Scans,
 		ProcessNetworkWarnings:   processNetworkStats.Warnings,
 		LastProcessNetworkAt:     lastProcessNetworkAt,
+		EBPFSensorEnabled:        ebpfHealth.Enabled,
+		EBPFEvents:               r.ebpfEventCount.Load(),
+		EBPFLoadedPrograms:       ebpfHealth.LoadedPrograms,
+		EBPFAttachedHooks:        ebpfHealth.AttachedHooks,
+		EBPFRingBufferLoss:       ebpfHealth.RingBufferLoss,
+		EBPFParseErrors:          ebpfHealth.ParseErrors,
+		EBPFEventsPerSecond:      ebpfHealth.EventsPerSecond,
+		EBPFThrottledEvents:      ebpfHealth.ThrottledEvents,
+		EBPFLastEventAt:          ebpfLastEventAt,
+		EBPFFallbackReason:       ebpfHealth.FallbackReason,
 		LastInventoryAt:          lastInventoryAt,
 		InventoryInterval:        r.cfg.Inventory.Interval,
 		TransportEnabled:         r.transportSender != nil,

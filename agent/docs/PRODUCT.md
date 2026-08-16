@@ -4,6 +4,8 @@
 
 NTAgentShield is an installable AI-assisted security operator for servers and endpoints. It observes local telemetry, detects known and unknown-threat behavior, investigates incidents, audits code and configuration, and performs only explicitly authorized response actions.
 
+On Linux, the product uses bounded `/proc`, auditd/journald, and a fixed CO-RE eBPF sensor as evidence sources. The eBPF module is telemetry-only: it has no remote program input, generic shell, or response authority.
+
 ## Primary users
 
 - Organizations without a 24×7 SOC.

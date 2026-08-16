@@ -53,6 +53,7 @@ flowchart LR
 - Native Windows Event Log และ Sysmon collector พร้อม cursor ที่ persist หลัง processing สำเร็จ
 - Native Linux journald และ auditd collector พร้อม bounded command/file collection
 - Linux process-aware socket inventory ที่ผูก `/proc/net` socket inode กับ process GUID จาก PID/start ticks แบบ bounded และไม่เดา ownership เมื่อ PID ถูก reuse
+- Linux CO-RE eBPF sensor สำหรับ process/TCP/file/privilege/module/namespace telemetry พร้อม health และ fallback เฉพาะ auditd/journald ที่ตั้งค่าไว้เมื่อ BTF หรือ capability ไม่พร้อม
 - Parsers สำหรับ IIS W3C, Nginx combined, MySQL general log, Syslog, normalized JSON และ raw text
 - Deterministic detections สำหรับ prompt injection ใน telemetry, encoded PowerShell, web-worker-to-shell, path traversal, high-risk SQL, security-control disabling, webroot writes และ authentication bursts
 - Native high-signal detections สำหรับ log clear, process tampering, remote thread, scheduled task, service creation, account creation, audit disabling และ SELinux denial

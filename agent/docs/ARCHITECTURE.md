@@ -42,6 +42,8 @@ The Linux process graph periodically reconciles bounded `/proc` observations. A 
 
 The Linux process-aware network inventory reads the fixed `/proc/net/{tcp,tcp6,udp,udp6}` tables and `/proc/<pid>/fd` links directly. It joins socket inodes only to an active process graph node with an exact PID/start-ticks match, then emits bounded `network.listen` or `network.connection` evidence. Its in-memory known-socket set is advanced only after evidence and findings are journaled. Missing permissions, disappearing processes, and PID reuse leave ownership unresolved rather than guessed.
 
+The Linux eBPF module embeds one reviewed CO-RE object with a fixed tracepoint allowlist. The unprivileged core receives ring-buffer records, rate-limits normalization, resolves a process only through the boot-time/PID graph identity, redacts before persistence, and sends the resulting evidence through the normal journal/detection path. The module has no control plane for BPF source, filters, attach points, commands, or response. A failed BTF/capability/load/attach check leaves the sensor disabled and records a health fallback reason; auditd/journald remain the only fallback telemetry sources.
+
 ### Redaction
 
 Redaction occurs before persistence and before AI transfer. It handles bearer tokens, common secret assignments, private keys, payment-number patterns, and nested secret-like fields. Redaction is defense in depth, not a substitute for collecting the minimum necessary fields.

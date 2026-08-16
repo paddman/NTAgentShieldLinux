@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/paddman/NTAgentShield/internal/model"
 )
@@ -108,6 +109,15 @@ func TestReconcilePersistsParentCorrelationAndPIDReuse(t *testing.T) {
 	graph.Enrich(&unknownImage)
 	if unknownImage.Process.ProcessGUID != "" {
 		t.Fatalf("PID-only event was enriched despite PID reuse risk: %#v", unknownImage.Process)
+	}
+	if resolved, ok := graph.LookupByBootTime(200, 2000*uint64(time.Second)/100); !ok || resolved.ProcessGUID != child.ProcessGUID {
+		t.Fatalf("eBPF boot-time identity was not resolved safely: %#v ok=%t", resolved, ok)
+	}
+	if _, ok := graph.LookupByBootTime(200, 4000*uint64(time.Second)/100); ok {
+		t.Fatal("mismatched eBPF boot-time identity was accepted")
+	}
+	if snapshot, ok := graph.Snapshot(200, 2000); !ok || snapshot.ProcessGUID != child.ProcessGUID {
+		t.Fatalf("exact process snapshot was not available: %#v ok=%t", snapshot, ok)
 	}
 
 	if err := os.RemoveAll(filepath.Join(procRoot, "200")); err != nil {

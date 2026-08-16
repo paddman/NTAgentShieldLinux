@@ -286,6 +286,101 @@ func (g *Graph) Lookup(pid int, startTicks uint64) (Process, bool) {
 	return Process{}, false
 }
 
+// LookupByBootTime resolves an eBPF task start timestamp without trusting a
+// PID alone. Linux exposes /proc start time in clock ticks while CO-RE task
+// telemetry uses nanoseconds since boot; a one-tick tolerance accounts for
+// the intentional truncation in /proc. It never selects an ambiguous node.
+func (g *Graph) LookupByBootTime(pid int, startBootTimeNS uint64) (Process, bool) {
+	if pid <= 0 || startBootTimeNS == 0 {
+		return Process{}, false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.clockHz == 0 {
+		return Process{}, false
+	}
+	expected := startBootTimeNS * g.clockHz / uint64(time.Second)
+	var match Process
+	found := false
+	for _, process := range g.state.Active {
+		if process.PID != pid || tickDistance(process.StartTimeTicks, expected) > 1 {
+			continue
+		}
+		if found {
+			return Process{}, false
+		}
+		match = process
+		found = true
+	}
+	return match, found
+}
+
+// Snapshot reads one already-identified live process for a real-time sensor.
+// It does not modify or checkpoint the graph. Callers must supply an exact
+// PID/start-ticks pair and should cache the result rather than invoke it for
+// high-volume file or network telemetry.
+func (g *Graph) Snapshot(pid int, startTicks uint64) (Process, bool) {
+	if pid <= 0 || startTicks == 0 {
+		return Process{}, false
+	}
+	g.mu.Lock()
+	options := g.options
+	bootTime := g.bootTime
+	clockHz := g.clockHz
+	bootIDHash := g.state.BootIDHash
+	g.mu.Unlock()
+	if bootIDHash == "" {
+		var err error
+		bootIDHash, err = readBootIDHash(options.ProcRoot)
+		if err != nil {
+			return Process{}, false
+		}
+	}
+	process, err := readProcess(options, pid, bootIDHash, bootTime, clockHz)
+	if err != nil || process.StartTimeTicks != startTicks {
+		return Process{}, false
+	}
+	return process, true
+}
+
+// SnapshotByBootTime is the bounded real-time equivalent of Snapshot for a
+// CO-RE task start timestamp. It accepts only the same one-tick conversion
+// tolerance as LookupByBootTime and does not alter graph state.
+func (g *Graph) SnapshotByBootTime(pid int, startBootTimeNS uint64) (Process, bool) {
+	if pid <= 0 || startBootTimeNS == 0 {
+		return Process{}, false
+	}
+	g.mu.Lock()
+	options := g.options
+	bootTime := g.bootTime
+	clockHz := g.clockHz
+	bootIDHash := g.state.BootIDHash
+	g.mu.Unlock()
+	if clockHz == 0 {
+		return Process{}, false
+	}
+	if bootIDHash == "" {
+		var err error
+		bootIDHash, err = readBootIDHash(options.ProcRoot)
+		if err != nil {
+			return Process{}, false
+		}
+	}
+	process, err := readProcess(options, pid, bootIDHash, bootTime, clockHz)
+	expected := startBootTimeNS * clockHz / uint64(time.Second)
+	if err != nil || tickDistance(process.StartTimeTicks, expected) > 1 {
+		return Process{}, false
+	}
+	return process, true
+}
+
+func tickDistance(left, right uint64) uint64 {
+	if left > right {
+		return left - right
+	}
+	return right - left
+}
+
 func ProcessGUID(bootIDHash string, pid int, startTicks uint64) string {
 	digest := sha256.Sum256([]byte(strings.Join([]string{"linux-process", bootIDHash, fmt.Sprintf("%d", pid), fmt.Sprintf("%d", startTicks)}, "\x00")))
 	return "proc_" + hex.EncodeToString(digest[:])

@@ -14,6 +14,7 @@ The Go agent collects local operational and security telemetry, normalizes evide
 - Linux auditd serial assembly for related `SYSCALL`, `EXECVE`, `PROCTITLE`, `CWD`, `PATH`, `SOCKADDR`, identity, service, configuration, and SELinux records, with bounded in-memory state and crash-safe cursor acknowledgement.
 - Persistent Linux process graph using `/proc` start ticks to resist PID reuse, with boot-bound deterministic process GUIDs, parent correlation, cgroup/container context, capability metadata, and hash-chained lifecycle evidence.
 - Linux process-aware socket inventory that joins fixed `/proc/net` socket inodes to exact PID/start-ticks process identities, emitting bounded listening and connection evidence without shell access or response authority.
+- Linux CO-RE eBPF sensor with fixed tracepoints for process, TCP, file, privilege, module, and namespace activity; it reports health and falls back only to configured auditd/journald telemetry when BTF or capabilities are unavailable.
 - Deterministic detections for prompt injection in telemetry, encoded PowerShell, web-worker-to-shell execution, path traversal, high-risk SQL, security-control disabling, webroot script writes, and authentication bursts.
 - Code-security scanner for hard-coded secrets, TLS verification bypass, unsafe deserialization, command execution, SQL string concatenation, dynamic evaluation, public exposure, PHP web-shell chains, GitHub Actions trust-boundary mistakes, and remote scripts piped to shell.
 - SHA-256 hash-chained evidence journal.
@@ -273,7 +274,7 @@ packaging/                   systemd and Windows service helpers
 ## Next engineering milestones
 
 - Native Windows Event Log, Sysmon, and ETW collectors.
-- Native Linux journald, auditd, and eBPF telemetry.
+- Extend Linux auditd/journald coverage and eBPF behavior correlations.
 - Inventory-delta detections for new services, listeners, software drift, and suspicious process ancestry.
 - Signed enrollment, mTLS policy distribution, and signed updates.
 - Production response broker for quarantine, process containment, and host isolation.

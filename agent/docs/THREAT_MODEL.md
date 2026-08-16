@@ -69,7 +69,7 @@ Every event, finding, policy, action, model request, and audit record must carry
 
 - The journal is not encrypted at rest and is not anchored externally.
 - File-tail offsets are in memory; restarts can intentionally start at configured end/beginning but do not persist exact cursors.
-- Native Windows Event Log, ETW, auditd, journald, and eBPF collectors are not implemented.
+- Linux eBPF is restricted to a fixed embedded CO-RE tracepoint object. The loader requires kernel BTF and narrow telemetry capabilities; it rejects all remote programs, filters, and attach-point input. A failure falls back only to configured auditd/journald collectors, never a shell. Windows ETW remains outside this Linux-first work.
 - Detection rules are compiled into the binary and not signed separately.
 - No privileged response broker exists yet.
 - AI output is redacted with the same general redactor but requires stronger output DLP before production.

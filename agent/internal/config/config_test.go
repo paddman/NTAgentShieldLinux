@@ -102,6 +102,9 @@ func TestLoadValidatesNativeSources(t *testing.T) {
 	if !cfg.ProcessNetwork.Enabled || cfg.ProcessNetwork.ReconcileInterval != "30s" || cfg.ProcessNetwork.MaxProcesses != 4096 || cfg.ProcessNetwork.MaxSockets != 8192 || cfg.ProcessNetwork.MaxFileDescriptors != 65536 {
 		t.Fatalf("process network defaults were not applied: %#v", cfg.ProcessNetwork)
 	}
+	if !cfg.EBPFSensor.Enabled || cfg.EBPFSensor.RingBufferBytes != 16*1024*1024 || cfg.EBPFSensor.MaxEventsPerSec != 20000 {
+		t.Fatalf("eBPF sensor defaults were not applied: %#v", cfg.EBPFSensor)
+	}
 }
 
 func TestLoadAppliesAndValidatesDetectionSettings(t *testing.T) {
@@ -224,6 +227,25 @@ func TestLoadRejectsUnsafeProcessNetworkBounds(t *testing.T) {
 	}
 	if _, err := Load(path); err == nil {
 		t.Fatal("expected incompatible process network bounds to be rejected")
+	}
+}
+
+func TestLoadRejectsUnsafeEBPFSensorBounds(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	content := `{"poll_interval":"1s","api":{"enabled":false},"ebpf_sensor":{"enabled":true,"ring_buffer_bytes":12345,"max_events_per_sec":20000}}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("expected invalid eBPF ring buffer to be rejected")
+	}
+	content = `{"poll_interval":"1s","api":{"enabled":false},"ebpf_sensor":{"enabled":true,"ring_buffer_bytes":16777216,"max_events_per_sec":100001}}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("expected unsafe eBPF event rate to be rejected")
 	}
 }
 

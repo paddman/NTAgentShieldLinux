@@ -22,6 +22,11 @@
     "max_sockets": 8192,
     "max_file_descriptors": 65536
   },
+  "ebpf_sensor": {
+    "enabled": true,
+    "ring_buffer_bytes": 16777216,
+    "max_events_per_sec": 20000
+  },
   "inventory": {
     "enabled": true,
     "interval": "5m",

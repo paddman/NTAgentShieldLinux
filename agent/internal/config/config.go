@@ -116,6 +116,14 @@ type ProcessNetwork struct {
 	MaxFileDescriptors int    `json:"max_file_descriptors"`
 }
 
+// EBPFSensor controls the fixed, embedded Linux CO-RE sensor. These local
+// limits cannot install a caller-provided program or filter.
+type EBPFSensor struct {
+	Enabled         bool `json:"enabled"`
+	RingBufferBytes int  `json:"ring_buffer_bytes"`
+	MaxEventsPerSec int  `json:"max_events_per_sec"`
+}
+
 // Detection controls the local deterministic detector. These settings only
 // affect alerting; they never authorize a containment or other state change.
 type Detection struct {
@@ -155,6 +163,7 @@ type Config struct {
 	Inventory      Inventory      `json:"inventory"`
 	ProcessGraph   ProcessGraph   `json:"process_graph"`
 	ProcessNetwork ProcessNetwork `json:"process_network"`
+	EBPFSensor     EBPFSensor     `json:"ebpf_sensor"`
 	Transport      Transport      `json:"transport"`
 	Central        Central        `json:"central"`
 }
@@ -202,6 +211,11 @@ func Default() Config {
 			MaxProcesses:       4096,
 			MaxSockets:         8192,
 			MaxFileDescriptors: 65536,
+		},
+		EBPFSensor: EBPFSensor{
+			Enabled:         true,
+			RingBufferBytes: 16 * 1024 * 1024,
+			MaxEventsPerSec: 20000,
 		},
 		Transport: Transport{
 			Enabled:            false,
@@ -316,6 +330,12 @@ func (c *Config) applyDefaults(configPath string) {
 	}
 	if c.ProcessNetwork.MaxFileDescriptors <= 0 {
 		c.ProcessNetwork.MaxFileDescriptors = 65536
+	}
+	if c.EBPFSensor.RingBufferBytes <= 0 {
+		c.EBPFSensor.RingBufferBytes = 16 * 1024 * 1024
+	}
+	if c.EBPFSensor.MaxEventsPerSec <= 0 {
+		c.EBPFSensor.MaxEventsPerSec = 20000
 	}
 	if c.Transport.CertFile == "" {
 		c.Transport.CertFile = "certs/client.crt"
@@ -529,6 +549,14 @@ func (c Config) Validate() error {
 		}
 		if c.ProcessNetwork.MaxSockets > c.ProcessNetwork.MaxFileDescriptors {
 			return errors.New("process_network.max_sockets cannot exceed max_file_descriptors")
+		}
+	}
+	if c.EBPFSensor.Enabled {
+		if c.EBPFSensor.RingBufferBytes < 1<<20 || c.EBPFSensor.RingBufferBytes > 64*1024*1024 || c.EBPFSensor.RingBufferBytes&(c.EBPFSensor.RingBufferBytes-1) != 0 {
+			return errors.New("ebpf_sensor.ring_buffer_bytes must be a power of two between 1048576 and 67108864")
+		}
+		if c.EBPFSensor.MaxEventsPerSec < 100 || c.EBPFSensor.MaxEventsPerSec > 100000 {
+			return errors.New("ebpf_sensor.max_events_per_sec must be between 100 and 100000")
 		}
 	}
 	if c.Detection.AuthFailureThreshold < 2 || c.Detection.AuthFailureThreshold > 100 {

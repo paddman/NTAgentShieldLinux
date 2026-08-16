@@ -226,6 +226,22 @@ The Linux-only network inventory reads only the fixed `/proc/net/{tcp,tcp6,udp,u
 
 All scans are bounded. Permission failures and disappearing processes or file descriptors are treated as incomplete observations, never as a reason to infer ownership or issue a response. Newly observed sockets become known only after their event and any findings have been journaled successfully; there is no shell, remote filter, or response interface.
 
+## Linux CO-RE eBPF sensor
+
+The embedded Linux-only sensor attaches a fixed, reviewed CO-RE tracepoint set: process exec/exit; TCP connect/accept; file open/write/rename/unlink; chmod/chown; ptrace; setuid/setgid; module load; and `setns`. It cannot receive an eBPF program, attach point, path, syscall filter, or command from Central, telemetry, or AI.
+
+```json
+"ebpf_sensor": {
+  "enabled": true,
+  "ring_buffer_bytes": 16777216,
+  "max_events_per_sec": 20000
+}
+```
+
+The ring buffer is a power of two from 1–64 MiB and the user-space normalizer bounds delivered events to 100–100,000/sec. Every normalized event is untrusted telemetry and carries the process GUID/container context when the bounded process graph can resolve the exact boot-time identity. The status API reports loaded programs, attached hooks, kernel ring-buffer loss, parse errors, delivery rate, throttling, and last event time.
+
+The sensor requires Linux kernel 5.8+, kernel BTF, and either `CAP_BPF` plus `CAP_PERFMON` or `CAP_SYS_ADMIN`. If any check, program load, or hook attachment fails, it is disabled with a precise health fallback reason; the core agent continues using only its configured auditd and/or journald collectors. It never invokes a shell as fallback.
+
 ## High-signal native detections
 
 The deterministic engine raises dedicated findings for:

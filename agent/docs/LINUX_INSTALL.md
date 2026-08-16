@@ -9,6 +9,19 @@
 
 Install the signed Debian/RPM package, copy the issued mTLS certificate chain and Agent identity into `/var/lib/ntagentshield`, and edit `/etc/ntagentshield/agent.json`. Keep `privilege_separation.enabled=true`. Never run the Core as root or add `CAP_SYS_ADMIN` to work around an unsupported sensor.
 
+## Host-specific syslog01 compatibility forwarding
+
+The deployment artifact at `packaging/rsyslog/60-ntagentshield-syslog01-forward.conf` forwards conventional host syslog to the syslog01 receiver at `203.113.71.211:5701/UDP` in RFC 5424 format. It is intentionally not installed by the Agent package: copying it to `/etc/rsyslog.d/` is an explicit host deployment decision.
+
+This compatibility path forwards every message received by rsyslog, including authentication and Agent service messages. UDP provides no delivery acknowledgement, peer authentication, encryption, or integrity protection. Use it only when the receiver is on the same host or a trusted protected network. It does not replace the Agent's redacted HTTPS/mTLS transport and does not read or forward `evidence.journal.jsonl`.
+
+Validate and activate it with fixed administrative operations:
+
+```text
+rsyslogd -N1
+systemctl restart rsyslog.service
+```
+
 Build source packages only in a trusted build environment with Go 1.23 or newer:
 
 ```text

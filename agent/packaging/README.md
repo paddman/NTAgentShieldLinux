@@ -5,3 +5,5 @@ The standard source-package metadata in `../debian/` and the spec in `rpm/` buil
 Install packages only from a repository whose Release metadata (Debian/Ubuntu) or RPM repository/package signatures are verified against the pinned NTAgentShield distribution key. The package foundation intentionally does not add an unsigned self-update path. A future updater must verify the signed package/repository metadata before installation and must never accept a binary URL or command from telemetry, AI, or Central.
 
 The lifecycle scripts create three non-login service identities plus `ntagentshield-ipc`, preserve configuration, create narrowly owned state/runtime paths, and install ACLs required for configuration reads. Core remains capability-free; capabilities are supplied only by the checked-in systemd bounding sets.
+
+`rsyslog/60-ntagentshield-syslog01-forward.conf` is a host-specific, opt-in compatibility artifact for the existing syslog01 UDP receiver. It is not part of Debian/RPM installation and must not be treated as a replacement for NTAgentShield HTTPS/mTLS evidence transport.

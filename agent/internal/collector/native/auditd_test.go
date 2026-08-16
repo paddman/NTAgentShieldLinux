@@ -34,18 +34,22 @@ func TestParseAuditFieldsAndNormalizeExecve(t *testing.T) {
 	if !ok {
 		t.Fatalf("unexpected audit attributes: %#v", event.Attributes)
 	}
-	evidenceFields, ok := audit["fields"].(map[string]string)
+	recordSummaries, ok := audit["record_summaries"].([]map[string]interface{})
+	if !ok || len(recordSummaries) != 1 {
+		t.Fatalf("unexpected audit record summaries: %#v", audit["record_summaries"])
+	}
+	evidenceFields, ok := recordSummaries[0]["fields"].(map[string]string)
 	if !ok {
-		t.Fatalf("unexpected evidence field type: %#v", audit["fields"])
+		t.Fatalf("unexpected evidence field type: %#v", recordSummaries[0]["fields"])
 	}
 	for _, key := range []string{"a0", "a1", "a2", "cmd", "command", "proctitle"} {
 		if _, exists := evidenceFields[key]; exists {
 			t.Fatalf("raw command argument %q leaked into evidence fields", key)
 		}
 	}
-	lineHash, ok := audit["line_sha256"].(string)
-	if !ok || len(lineHash) != 64 {
-		t.Fatalf("raw audit line was not replaced by a SHA-256 digest: %#v", audit["line_sha256"])
+	recordHashes, ok := audit["raw_record_sha256"].([]string)
+	if !ok || len(recordHashes) != 1 || len(recordHashes[0]) != 64 {
+		t.Fatalf("raw audit line was not replaced by a SHA-256 digest: %#v", audit["raw_record_sha256"])
 	}
 	if strings.Contains(event.Message, "audit-secret") {
 		t.Fatalf("raw audit argument leaked into event message: %q", event.Message)

@@ -34,17 +34,21 @@ type Source struct {
 }
 
 type NativeSource struct {
-	ID             string   `json:"id"`
-	Enabled        bool     `json:"enabled"`
-	Kind           string   `json:"kind"`
-	Channel        string   `json:"channel,omitempty"`
-	EventIDs       []int    `json:"event_ids,omitempty"`
-	Units          []string `json:"units,omitempty"`
-	Identifiers    []string `json:"identifiers,omitempty"`
-	Path           string   `json:"path,omitempty"`
-	FromStart      bool     `json:"from_start"`
-	MaxBatch       int      `json:"max_batch"`
-	CommandTimeout string   `json:"command_timeout"`
+	ID                  string   `json:"id"`
+	Enabled             bool     `json:"enabled"`
+	Kind                string   `json:"kind"`
+	Channel             string   `json:"channel,omitempty"`
+	EventIDs            []int    `json:"event_ids,omitempty"`
+	Units               []string `json:"units,omitempty"`
+	Identifiers         []string `json:"identifiers,omitempty"`
+	Path                string   `json:"path,omitempty"`
+	FromStart           bool     `json:"from_start"`
+	MaxBatch            int      `json:"max_batch"`
+	CommandTimeout      string   `json:"command_timeout"`
+	MaxActiveSerials    int      `json:"max_active_serials,omitempty"`
+	MaxRecordsPerSerial int      `json:"max_records_per_serial,omitempty"`
+	MaxBytesPerSerial   int      `json:"max_bytes_per_serial,omitempty"`
+	AssemblyTimeout     string   `json:"assembly_timeout,omitempty"`
 }
 
 type API struct {
@@ -329,6 +333,20 @@ func (c *Config) applyDefaults(configPath string) {
 		if source.CommandTimeout == "" {
 			source.CommandTimeout = "15s"
 		}
+		if source.Kind == "auditd" || source.Kind == "linux_auditd" {
+			if source.MaxActiveSerials <= 0 {
+				source.MaxActiveSerials = 128
+			}
+			if source.MaxRecordsPerSerial <= 0 {
+				source.MaxRecordsPerSerial = 64
+			}
+			if source.MaxBytesPerSerial <= 0 {
+				source.MaxBytesPerSerial = 64 * 1024
+			}
+			if source.AssemblyTimeout == "" {
+				source.AssemblyTimeout = "2s"
+			}
+		}
 		if (source.Kind == "auditd" || source.Kind == "linux_auditd") && source.Path == "" {
 			source.Path = "/var/log/audit/audit.log"
 		}
@@ -550,6 +568,28 @@ func (c Config) Validate() error {
 		case "auditd", "linux_auditd":
 			if source.Path == "" || !filepath.IsAbs(source.Path) {
 				return fmt.Errorf("native source %s auditd path must be absolute", source.ID)
+			}
+			if source.MaxActiveSerials < 1 || source.MaxActiveSerials > 1024 {
+				return fmt.Errorf("native source %s max_active_serials must be between 1 and 1024", source.ID)
+			}
+			if source.MaxRecordsPerSerial < 1 || source.MaxRecordsPerSerial > 1024 {
+				return fmt.Errorf("native source %s max_records_per_serial must be between 1 and 1024", source.ID)
+			}
+			if source.MaxBytesPerSerial < 4096 || source.MaxBytesPerSerial > 1024*1024 {
+				return fmt.Errorf("native source %s max_bytes_per_serial must be between 4096 and 1048576", source.ID)
+			}
+			// Active groups and finalized groups waiting for durable batch
+			// acknowledgement both retain parsed untrusted evidence. Bound their
+			// combined serialized input budget rather than only active serials.
+			if int64(source.MaxActiveSerials+source.MaxBatch)*int64(source.MaxBytesPerSerial) > 32*1024*1024 {
+				return fmt.Errorf("native source %s audit assembler and pending batch memory budget exceeds 32 MiB", source.ID)
+			}
+			assemblyTimeout, err := time.ParseDuration(source.AssemblyTimeout)
+			if err != nil {
+				return fmt.Errorf("invalid native source %s assembly_timeout: %w", source.ID, err)
+			}
+			if assemblyTimeout < 100*time.Millisecond || assemblyTimeout > 5*time.Minute {
+				return fmt.Errorf("native source %s assembly_timeout must be between 100ms and 5m", source.ID)
 			}
 		default:
 			return fmt.Errorf("native source %s has unsupported kind %q", source.ID, source.Kind)

@@ -11,6 +11,7 @@ The Go agent collects local operational and security telemetry, normalizes evide
 - Cross-platform Go agent daemon and operator CLI with no third-party runtime dependencies.
 - Native Windows/Linux asset inventory for OS, interfaces, processes, services, listening sockets, and installed software.
 - File-tail collectors and parsers for IIS W3C, Nginx combined, MySQL general log, Syslog, raw text, and normalized JSON events.
+- Linux auditd serial assembly for related `SYSCALL`, `EXECVE`, `PROCTITLE`, `CWD`, `PATH`, `SOCKADDR`, identity, service, configuration, and SELinux records, with bounded in-memory state and crash-safe cursor acknowledgement.
 - Deterministic detections for prompt injection in telemetry, encoded PowerShell, web-worker-to-shell execution, path traversal, high-risk SQL, security-control disabling, webroot script writes, and authentication bursts.
 - Code-security scanner for hard-coded secrets, TLS verification bypass, unsafe deserialization, command execution, SQL string concatenation, dynamic evaluation, public exposure, PHP web-shell chains, GitHub Actions trust-boundary mistakes, and remote scripts piped to shell.
 - SHA-256 hash-chained evidence journal.

@@ -18,16 +18,23 @@ type Source interface {
 }
 
 type Batch struct {
-	Events []model.Event
-	cursor *cursorFile
-	next   *cursorState
+	Events           []model.Event
+	cursor           *cursorFile
+	next             *cursorState
+	afterAcknowledge func()
 }
 
 func (b Batch) Acknowledge() error {
 	if b.cursor == nil || b.next == nil {
 		return nil
 	}
-	return b.cursor.Commit(*b.next)
+	if err := b.cursor.Commit(*b.next); err != nil {
+		return err
+	}
+	if b.afterAcknowledge != nil {
+		b.afterAcknowledge()
+	}
+	return nil
 }
 
 func deterministicEventID(parts ...string) string {

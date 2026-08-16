@@ -3,7 +3,6 @@ package native
 import (
 	"bufio"
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -22,8 +21,19 @@ import (
 const maxAuditLineBytes = 1024 * 1024
 
 type auditSource struct {
-	config config.NativeSource
-	cursor *cursorFile
+	config          config.NativeSource
+	cursor          *cursorFile
+	assembler       *auditAssembler
+	readInitialized bool
+	readOffset      int64
+	readDevice      uint64
+	readInode       uint64
+	rotation        *auditFileIdentity
+}
+
+type auditFileIdentity struct {
+	device uint64
+	inode  uint64
 }
 
 var (
@@ -36,11 +46,26 @@ func newAuditSource(source config.NativeSource, cursor *cursorFile) (Source, err
 	if !filepath.IsAbs(source.Path) {
 		return nil, fmt.Errorf("auditd source %s path must be absolute", source.ID)
 	}
-	return &auditSource{config: source, cursor: cursor}, nil
+	timeout, err := time.ParseDuration(source.AssemblyTimeout)
+	if err != nil {
+		return nil, fmt.Errorf("auditd source %s assembly timeout: %w", source.ID, err)
+	}
+	assembler, err := newAuditAssembler(AuditAssemblerOptions{
+		MaxActiveSerials:    source.MaxActiveSerials,
+		MaxRecordsPerSerial: source.MaxRecordsPerSerial,
+		MaxBytesPerSerial:   source.MaxBytesPerSerial,
+		AssemblyTimeout:     timeout,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("auditd source %s assembler: %w", source.ID, err)
+	}
+	return &auditSource{config: source, cursor: cursor, assembler: assembler}, nil
 }
 
 func (s *auditSource) ID() string   { return s.config.ID }
 func (s *auditSource) Kind() string { return "auditd" }
+
+func (s *auditSource) AssemblyStats() AuditAssemblyStats { return s.assembler.Stats() }
 
 func (s *auditSource) Poll(ctx context.Context) (Batch, []error) {
 	file, err := os.Open(s.config.Path)
@@ -66,17 +91,33 @@ func (s *auditSource) Poll(ctx context.Context) (Batch, []error) {
 		}
 		return Batch{cursor: s.cursor, next: &next}, nil
 	}
-	start := state.FileOffset
-	if (state.FileInode != 0 && inode != 0 && state.FileInode != inode) || (state.FileDevice != 0 && device != 0 && state.FileDevice != device) || info.Size() < start {
-		start = 0
+	if !s.readInitialized {
+		s.readInitialized = true
+		s.readOffset = state.FileOffset
+		s.readDevice = state.FileDevice
+		s.readInode = state.FileInode
 	}
-	if _, err := file.Seek(start, io.SeekStart); err != nil {
+
+	current := auditFileIdentity{device: device, inode: inode}
+	if s.rotation != nil {
+		return s.batch(state, current), nil
+	}
+	if (s.readInode != 0 && inode != 0 && s.readInode != inode) || (s.readDevice != 0 && device != 0 && s.readDevice != device) || info.Size() < s.readOffset {
+		s.assembler.FlushAll("audit_log_rotated_or_truncated")
+		s.rotation = &current
+		return s.batch(state, current), nil
+	}
+
+	s.assembler.FlushExpired(time.Now().UTC())
+	if batch := s.batch(state, current); batch.Events != nil || batch.next != nil {
+		return batch, nil
+	}
+	if _, err := file.Seek(s.readOffset, io.SeekStart); err != nil {
 		return Batch{}, []error{fmt.Errorf("auditd source %s seek: %w", s.config.ID, err)}
 	}
 	reader := bufio.NewReaderSize(file, 64*1024)
-	events := make([]model.Event, 0, s.config.MaxBatch)
-	nextOffset := start
-	for len(events) < s.config.MaxBatch {
+	var errs []error
+	for recordsRead := 0; recordsRead < s.config.MaxBatch; recordsRead++ {
 		if err := ctx.Err(); err != nil {
 			return Batch{}, []error{err}
 		}
@@ -87,22 +128,54 @@ func (s *auditSource) Poll(ctx context.Context) (Batch, []error) {
 		if !complete {
 			break
 		}
-		nextOffset += int64(consumed)
+		s.readOffset += int64(consumed)
 		line = strings.TrimSpace(line)
 		if line == "" {
+			s.assembler.Advance(s.readOffset)
 			continue
 		}
-		events = append(events, auditLineToEvent(s.config.ID, s.config.Path, line))
+		record, parseErr := parseAuditRecord(line)
+		if parseErr != nil {
+			s.assembler.Skip(s.readOffset)
+			errs = append(errs, fmt.Errorf("auditd source %s: %w", s.config.ID, parseErr))
+			continue
+		}
+		s.assembler.Add(record, s.readOffset, time.Now().UTC())
 	}
+	s.assembler.FlushExpired(time.Now().UTC())
+	return s.batch(state, current), errs
+}
+
+func (s *auditSource) batch(state cursorState, current auditFileIdentity) Batch {
+	events, delivered := s.assembler.Ready(s.config.MaxBatch, s.config.ID, s.config.Path)
 	next := state
 	next.Initialized = true
-	next.FileDevice = device
-	next.FileInode = inode
-	next.FileOffset = nextOffset
-	if len(events) == 0 && nextOffset == state.FileOffset && state.FileDevice == device && state.FileInode == inode {
-		return Batch{}, nil
+	next.FileDevice = current.device
+	next.FileInode = current.inode
+	next.FileOffset = s.assembler.PreviewOffset(state.FileOffset, delivered)
+	switchToRotation := s.rotation != nil && s.assembler.EmptyAfter(delivered)
+	if switchToRotation {
+		next.FileDevice = s.rotation.device
+		next.FileInode = s.rotation.inode
+		next.FileOffset = 0
 	}
-	return Batch{Events: events, cursor: s.cursor, next: &next}, nil
+	if len(events) == 0 && next.FileOffset == state.FileOffset && next.FileDevice == state.FileDevice && next.FileInode == state.FileInode {
+		return Batch{}
+	}
+	return Batch{
+		Events: events,
+		cursor: s.cursor,
+		next:   &next,
+		afterAcknowledge: func() {
+			s.assembler.Acknowledge(delivered)
+			if switchToRotation {
+				s.readOffset = 0
+				s.readDevice = s.rotation.device
+				s.readInode = s.rotation.inode
+				s.rotation = nil
+			}
+		},
+	}
 }
 
 func readAuditLine(reader *bufio.Reader, maximum int) (string, int, bool, error) {
@@ -129,59 +202,12 @@ func readAuditLine(reader *bufio.Reader, maximum int) (string, int, bool, error)
 }
 
 func auditLineToEvent(sourceID, path, line string) model.Event {
-	fields := parseAuditFields(line)
-	typeName := strings.ToUpper(fields["type"])
-	timestamp, serial := auditTimestamp(fields["msg"])
-	kind := auditEventKind(typeName, fields)
-	commandLine := auditCommandLine(fields)
-	filePath := firstValue(fields["name"], fields["path"])
-	digest := sha256.Sum256([]byte(line))
-	lineHash := hex.EncodeToString(digest[:])
-	event := model.Event{
-		ID:        deterministicEventID("auditd", sourceID, serial, typeName, lineHash),
-		Timestamp: timestamp,
-		Kind:      kind,
-		Severity:  auditSeverity(typeName, fields),
-		Trust:     model.TrustUntrustedTelemetry,
-		Asset:     model.Asset{OS: "linux"},
-		Actor: model.Actor{
-			User:      firstValue(fields["acct"], fields["uid"], fields["auid"]),
-			AccountID: firstValue(fields["auid"], fields["ses"]),
-			SessionID: fields["ses"],
-		},
-		Process: model.ProcessContext{
-			PID:         flexibleInt(fields["pid"]),
-			PPID:        flexibleInt(fields["ppid"]),
-			Image:       firstValue(fields["exe"], fields["comm"]),
-			CommandLine: commandLine,
-		},
-		Network: model.NetworkContext{
-			SourceIP:   firstValue(fields["addr"], fields["hostname"]),
-			SourcePort: flexibleInt(fields["port"]),
-			Direction:  auditDirection(kind),
-		},
-		File: model.FileContext{
-			Path:       filePath,
-			Operation:  auditFileOperation(fields["nametype"], kind),
-			Executable: auditExecutablePath(filePath),
-		},
-		Message: fmt.Sprintf("Linux audit event %s serial=%s", typeName, serial),
-		Attributes: map[string]interface{}{
-			"audit": map[string]interface{}{
-				"type":        typeName,
-				"serial":      serial,
-				"line_sha256": lineHash,
-				"fields":      auditEvidenceFields(fields),
-			},
-		},
-		Provenance: model.Provenance{
-			Source:       sourceID,
-			Collector:    "linux-auditd/file",
-			OriginalPath: path,
-		},
+	record, err := parseAuditRecord(line)
+	if err != nil {
+		return model.Event{Kind: "linux.audit", Trust: model.TrustUntrustedTelemetry, Message: "Unparseable Linux audit record"}
 	}
-	event.Prepare()
-	return event
+	assembly := &auditAssembly{serial: record.Serial, records: []auditRecord{record}, finalized: true}
+	return assembly.event(sourceID, path)
 }
 
 func parseAuditFields(line string) map[string]string {
@@ -307,7 +333,7 @@ func auditEventKind(typeName string, fields map[string]string) string {
 		return "identity.account_create"
 	case "DEL_USER":
 		return "identity.account_delete"
-	case "ADD_GROUP", "GRP_MGMT":
+	case "ADD_GROUP", "DEL_GROUP", "GRP_MGMT":
 		return "identity.group_modify"
 	}
 	if strings.HasPrefix(typeName, "ANOM_") || strings.HasPrefix(typeName, "RESP_") {
@@ -320,7 +346,7 @@ func auditSeverity(typeName string, fields map[string]string) model.Severity {
 	switch typeName {
 	case "AVC", "USER_AVC", "SELINUX_ERR", "CONFIG_CHANGE":
 		return model.SeverityHigh
-	case "ADD_USER", "DEL_USER", "ADD_GROUP", "GRP_MGMT", "SERVICE_START", "SERVICE_STOP":
+	case "ADD_USER", "DEL_USER", "ADD_GROUP", "DEL_GROUP", "GRP_MGMT", "SERVICE_START", "SERVICE_STOP":
 		return model.SeverityMedium
 	}
 	if strings.HasPrefix(typeName, "ANOM_") || strings.HasPrefix(typeName, "RESP_") {

@@ -51,8 +51,12 @@
       "kind": "auditd",
       "path": "/var/log/audit/audit.log",
       "from_start": false,
-      "max_batch": 1024,
-      "command_timeout": "15s"
+      "max_batch": 256,
+      "command_timeout": "15s",
+      "max_active_serials": 128,
+      "max_records_per_serial": 64,
+      "max_bytes_per_serial": 65536,
+      "assembly_timeout": "2s"
     }
   ],
   "sources": [

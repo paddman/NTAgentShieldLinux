@@ -90,6 +90,9 @@ func TestLoadValidatesNativeSources(t *testing.T) {
 	if cfg.NativeSources[0].MaxBatch != 256 || cfg.NativeSources[0].CommandTimeout != "15s" {
 		t.Fatalf("native defaults were not applied: %#v", cfg.NativeSources[0])
 	}
+	if cfg.NativeSources[2].MaxActiveSerials != 128 || cfg.NativeSources[2].MaxRecordsPerSerial != 64 || cfg.NativeSources[2].MaxBytesPerSerial != 64*1024 || cfg.NativeSources[2].AssemblyTimeout != "2s" {
+		t.Fatalf("audit assembler defaults were not applied: %#v", cfg.NativeSources[2])
+	}
 	if cfg.NativeSources[2].Path != filepath.Join(dir, "logs", "audit.log") {
 		t.Fatalf("audit path was not resolved: %s", cfg.NativeSources[2].Path)
 	}
@@ -121,6 +124,44 @@ func TestLoadAppliesAndValidatesDetectionSettings(t *testing.T) {
 	}
 	if _, err := Load(invalidPath); err == nil {
 		t.Fatal("expected unsafe authentication failure threshold to be rejected")
+	}
+}
+
+func TestLoadRejectsUnsafeAuditAssemblerBounds(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	content := `{
+		"poll_interval":"1s",
+		"api":{"enabled":false},
+		"native_sources":[{
+			"id":"linux-audit","enabled":true,"kind":"auditd","path":"/var/log/audit/audit.log",
+			"max_active_serials":1024,"max_records_per_serial":64,"max_bytes_per_serial":65536,"assembly_timeout":"2s"
+		}]
+	}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("expected excessive audit assembler memory budget to be rejected")
+	}
+}
+
+func TestLoadRejectsUnsafeAuditPendingBatchBudget(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	content := `{
+		"poll_interval":"1s",
+		"api":{"enabled":false},
+		"native_sources":[{
+			"id":"linux-audit","enabled":true,"kind":"auditd","path":"/var/log/audit/audit.log",
+			"max_batch":512,"max_active_serials":128,"max_records_per_serial":64,"max_bytes_per_serial":65536,"assembly_timeout":"2s"
+		}]
+	}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("expected unsafe pending audit batch budget to be rejected")
 	}
 }
 

@@ -156,12 +156,24 @@ The auditd collector reads a validated absolute path, normally:
   "kind": "auditd",
   "path": "/var/log/audit/audit.log",
   "from_start": false,
-  "max_batch": 512,
-  "command_timeout": "15s"
+  "max_batch": 256,
+  "command_timeout": "15s",
+  "max_active_serials": 128,
+  "max_records_per_serial": 64,
+  "max_bytes_per_serial": 65536,
+  "assembly_timeout": "2s"
 }
 ```
 
 The collector tracks device, inode, and byte offset. It resets to byte zero when rotation changes the file identity or truncation moves the file behind the stored offset. A non-newline-terminated fragment is not emitted and does not advance the acknowledged offset.
+
+### Serial assembly and cursor safety
+
+Auditd commonly writes one security operation as several records sharing one audit serial. The Linux collector buffers the supported records (`SYSCALL`, `EXECVE`, `PROCTITLE`, `CWD`, `PATH`, `SOCKADDR`, `USER_*`, `CONFIG_CHANGE`, SELinux, service, and identity records) and emits one normalized event per serial group.
+
+The assembler is deliberately bounded by `max_active_serials`, `max_records_per_serial`, `max_bytes_per_serial`, and `assembly_timeout`. Configuration rejects a combined active-plus-unacknowledged-batch serialized evidence budget above 32 MiB. A timeout, rotation/truncation, or deterministic capacity eviction emits a `partial=true` event with a reason instead of silently discarding evidence. Each event carries the serial, record types, raw-record SHA-256 values, syscall/identity fields, command line, CWD, paths, socket address, and SELinux context when available.
+
+The reader keeps an in-memory read watermark separate from the durable cursor. The durable cursor advances only after the runtime has written the assembled event and all findings to the hash-chained journal, then acknowledged the batch. Acknowledged record payloads are released and their slots collapse to a cursor watermark, so a blocked earlier serial cannot retain later evidence in memory. On rotation or truncation, pending serials are emitted as partial events before the cursor switches to the new file identity. Local status exposes active serials, assembled events, incomplete groups, and dropped records.
 
 Current mappings include:
 
@@ -174,7 +186,7 @@ Current mappings include:
 | `SERVICE_START`, `SERVICE_STOP` | `service.start`, `service.stop` |
 | `CONFIG_CHANGE` | `security.audit_config` |
 | `AVC`, `USER_AVC`, `SELINUX_ERR` | `security.selinux_denial` |
-| `ADD_USER`, `DEL_USER` | identity changes |
+| `ADD_USER`, `DEL_USER`, `ADD_GROUP`, `DEL_GROUP` | identity changes |
 | `ANOM_*`, `RESP_*` | `security.anomaly` |
 
 ### auditd permissions
@@ -233,5 +245,5 @@ go run ./cmd/ntagentshieldctl verify-store --path <data_dir>/evidence.journal.js
 - Windows collection uses bounded polling through `wevtutil`, not a push subscription or ETW callback yet.
 - Windows XML rendering varies by provider and locale; normalized fields are extracted from provider data first, with rendered text retained as evidence.
 - Journald field availability depends on permissions and source service.
-- auditd records that share the same serial are currently emitted as individual evidence events; multi-record serial correlation belongs in the next correlation milestone.
+- auditd serial assembly waits up to `assembly_timeout` for a completed group. Missing records are retained as explicitly partial evidence; cross-host correlation is out of scope.
 - Kernel-level ETW/eBPF sensors and production response adapters remain separate milestones.

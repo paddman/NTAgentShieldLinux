@@ -71,6 +71,10 @@ type Status struct {
 	FileSources              int            `json:"file_sources"`
 	NativeSources            int            `json:"native_sources"`
 	NativeEvents             uint64         `json:"native_events"`
+	AuditActiveSerials       int            `json:"audit_active_serials"`
+	AuditAssembledEvents     uint64         `json:"audit_assembled_events"`
+	AuditIncompleteGroups    uint64         `json:"audit_incomplete_groups"`
+	AuditDroppedRecords      uint64         `json:"audit_dropped_records"`
 	AIEnabled                bool           `json:"ai_enabled"`
 	InventoryEnabled         bool           `json:"inventory_enabled"`
 	InventoryRuns            uint64         `json:"inventory_runs"`
@@ -571,6 +575,20 @@ func (r *Runtime) Status() Status {
 			transportStats = stats
 		}
 	}
+	auditStats := native.AuditAssemblyStats{}
+	for _, source := range r.nativeSources {
+		provider, ok := source.(interface {
+			AssemblyStats() native.AuditAssemblyStats
+		})
+		if !ok {
+			continue
+		}
+		stats := provider.AssemblyStats()
+		auditStats.ActiveSerials += stats.ActiveSerials
+		auditStats.AssembledEvents += stats.AssembledEvents
+		auditStats.IncompleteAssemblies += stats.IncompleteAssemblies
+		auditStats.DroppedRecords += stats.DroppedRecords
+	}
 	return Status{
 		Status:                   "running",
 		AgentID:                  r.cfg.AgentID,
@@ -585,6 +603,10 @@ func (r *Runtime) Status() Status {
 		FileSources:              len(r.tailers),
 		NativeSources:            len(r.nativeSources),
 		NativeEvents:             r.nativeEventCount.Load(),
+		AuditActiveSerials:       auditStats.ActiveSerials,
+		AuditAssembledEvents:     auditStats.AssembledEvents,
+		AuditIncompleteGroups:    auditStats.IncompleteAssemblies,
+		AuditDroppedRecords:      auditStats.DroppedRecords,
 		AIEnabled:                r.cfg.AI.Enabled,
 		InventoryEnabled:         r.inventoryCollector != nil,
 		InventoryRuns:            r.inventoryCount.Load(),

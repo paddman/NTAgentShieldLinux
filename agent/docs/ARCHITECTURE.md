@@ -36,6 +36,8 @@ The runtime loads configuration, creates a stable local identity, opens the evid
 
 The foundation tails bounded log increments and supports IIS W3C, Nginx combined, MySQL general, Syslog, normalized JSON, and raw text. Future native sensors will produce the same normalized event model.
 
+On Linux, the auditd collector assembles related records by audit serial before normalization. It retains only bounded active groups, hashes each raw record instead of copying it into evidence, emits explicit partial groups on timeout/capacity/rotation, and separates its read watermark from its durable cursor. This preserves at-least-once delivery: the cursor advances only after the assembled event and any deterministic findings are journaled.
+
 ### Redaction
 
 Redaction occurs before persistence and before AI transfer. It handles bearer tokens, common secret assignments, private keys, payment-number patterns, and nested secret-like fields. Redaction is defense in depth, not a substitute for collecting the minimum necessary fields.

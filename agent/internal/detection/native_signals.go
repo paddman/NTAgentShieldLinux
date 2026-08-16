@@ -15,8 +15,13 @@ func (nativeHighSignalRule) ID() string { return "NTS-NATIVE-001" }
 
 func (r nativeHighSignalRule) Evaluate(event model.Event) []model.Finding {
 	switch event.Kind {
-	case "security.log_clear":
+	case "security.log_clear", "security.log_service_stopped":
 		finding := model.NewFinding(event, r.ID(), "Windows security event log was cleared", "Native Windows telemetry reports that an audit log was cleared. This is a high-signal defense-evasion event and requires immediate evidence preservation.", "defense_evasion.log_clear", model.SeverityCritical, 98)
+		if event.Kind == "security.log_service_stopped" {
+			finding.Title = "Security telemetry service was stopped"
+			finding.Description = "Native telemetry reports that a security logging service stopped. This can create a visibility gap and requires immediate verification."
+			finding.Category = "defense_evasion.telemetry_disable"
+		}
 		finding.MITRETactics = []string{"Defense Evasion"}
 		finding.MITRETechniques = []string{"T1070.001"}
 		finding.RecommendedSteps = []string{"Preserve the local hash-chained journal", "Identify the account and process associated with the clear operation", "Correlate logon, privilege, and remote-access events before the clear timestamp"}
@@ -53,13 +58,41 @@ func (r nativeHighSignalRule) Evaluate(event model.Event) []model.Finding {
 		return []model.Finding{finding}
 	case "security.audit_config":
 		text := eventText(event)
-		if !auditControlDisabled.MatchString(text) {
-			return nil
+		if auditControlDisabled.MatchString(text) {
+			finding := model.NewFinding(event, "NTS-NATIVE-007", "Auditing was disabled or weakened", "Native telemetry indicates that audit policy or enforcement may have been disabled or weakened.", "defense_evasion.audit_disable", model.SeverityCritical, 94)
+			finding.MITRETactics = []string{"Defense Evasion"}
+			finding.MITRETechniques = []string{"T1562.001"}
+			finding.RecommendedSteps = []string{"Preserve the local journal and audit configuration", "Identify the process and account that changed audit settings", "Compare current audit rules with the signed baseline"}
+			return []model.Finding{finding}
 		}
-		finding := model.NewFinding(event, "NTS-NATIVE-007", "Linux auditing was disabled or weakened", "Native audit telemetry indicates that Linux audit policy or enforcement may have been disabled or weakened.", "defense_evasion.audit_disable", model.SeverityCritical, 94)
+		finding := model.NewFinding(event, "NTS-NATIVE-009", "Security audit policy changed", "Native telemetry reports an audit-policy change. In heightened mode this is investigated because it can reduce endpoint visibility.", "defense_evasion.audit_policy_change", model.SeverityHigh, 82)
 		finding.MITRETactics = []string{"Defense Evasion"}
 		finding.MITRETechniques = []string{"T1562.001"}
-		finding.RecommendedSteps = []string{"Preserve the local journal and audit configuration", "Identify the process and account that changed audit settings", "Compare current audit rules with the signed baseline"}
+		finding.RecommendedSteps = []string{"Validate the change against an approved GPO or maintenance window", "Identify the account and source process", "Compare the active audit policy with the signed baseline"}
+		return []model.Finding{finding}
+	case "security.sysmon_config_change":
+		finding := model.NewFinding(event, "NTS-NATIVE-010", "Sysmon configuration changed", "Sysmon configuration was changed. Validate that the new configuration preserves required telemetry coverage.", "defense_evasion.telemetry_config_change", model.SeverityHigh, 84)
+		finding.MITRETactics = []string{"Defense Evasion"}
+		finding.MITRETechniques = []string{"T1562.001"}
+		finding.RecommendedSteps = []string{"Verify the configuration signer and change ticket", "Compare the active Sysmon configuration hash with the approved version", "Review adjacent process and log-clear events"}
+		return []model.Finding{finding}
+	case "identity.group_member_add":
+		finding := model.NewFinding(event, "NTS-NATIVE-011", "Privileged group membership changed", "Native telemetry reports that an account was added to a local, domain, or universal group. Verify the target group and approving identity workflow.", "persistence.group_membership_change", model.SeverityHigh, 88)
+		finding.MITRETactics = []string{"Persistence", "Privilege Escalation"}
+		finding.MITRETechniques = []string{"T1098"}
+		finding.RecommendedSteps = []string{"Identify the group, added account, and initiating account", "Check whether the group grants administrative access", "Validate the change against an approved identity workflow"}
+		return []model.Finding{finding}
+	case "identity.account_enable", "identity.account_password_reset":
+		finding := model.NewFinding(event, "NTS-NATIVE-012", "Account access state changed", "Native telemetry reports an account enablement or password reset. In heightened mode this is reviewed for unauthorized account takeover or persistence.", "persistence.account_access_change", model.SeverityHigh, 84)
+		finding.MITRETactics = []string{"Persistence", "Credential Access"}
+		finding.MITRETechniques = []string{"T1098"}
+		finding.RecommendedSteps = []string{"Identify the account and initiator", "Validate the change against the identity-management workflow", "Review interactive and remote logons immediately after the change"}
+		return []model.Finding{finding}
+	case "firewall.rule_change":
+		finding := model.NewFinding(event, "NTS-NATIVE-013", "Windows Firewall rule changed", "A firewall rule was added, changed, or deleted. Review the affected ports, direction, and initiating account for potential exposure or defense evasion.", "defense_evasion.firewall_change", model.SeverityHigh, 82)
+		finding.MITRETactics = []string{"Defense Evasion", "Command and Control"}
+		finding.MITRETechniques = []string{"T1562.004"}
+		finding.RecommendedSteps = []string{"Identify the exact rule and affected traffic", "Validate the initiating account and approved change ticket", "Correlate the change with new listeners and network connections"}
 		return []model.Finding{finding}
 	case "security.selinux_denial":
 		if !strings.Contains(strings.ToLower(event.Message), "denied") {

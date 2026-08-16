@@ -339,6 +339,8 @@ func windowsEventKind(provider, channel string, eventID int) string {
 		switch eventID {
 		case 1:
 			return "process.start"
+		case 4:
+			return "security.log_service_stopped"
 		case 3:
 			return "network.connect"
 		case 6:
@@ -355,6 +357,8 @@ func windowsEventKind(provider, channel string, eventID int) string {
 			return "registry.modify"
 		case 15:
 			return "file.stream_create"
+		case 16:
+			return "security.sysmon_config_change"
 		case 17, 18:
 			return "ipc.pipe"
 		case 19, 20, 21:
@@ -371,6 +375,10 @@ func windowsEventKind(provider, channel string, eventID int) string {
 		return "windows.sysmon"
 	}
 	switch eventID {
+	case 104, 1102:
+		return "security.log_clear"
+	case 1100:
+		return "security.log_service_stopped"
 	case 4624:
 		return "auth.success"
 	case 4625:
@@ -383,18 +391,32 @@ func windowsEventKind(provider, channel string, eventID int) string {
 		return "process.start"
 	case 4697, 7045:
 		return "service.create"
-	case 4698:
+	case 4698, 4699, 4700, 4701, 4702:
 		return "persistence.scheduled_task"
 	case 4720:
 		return "identity.account_create"
-	case 4728, 4732:
+	case 4722:
+		return "identity.account_enable"
+	case 4724:
+		return "identity.account_password_reset"
+	case 4725:
+		return "identity.account_disable"
+	case 4726:
+		return "identity.account_delete"
+	case 4728, 4732, 4756:
 		return "identity.group_member_add"
+	case 4735, 4755, 4757:
+		return "identity.group_modify"
+	case 4719:
+		return "security.audit_config"
+	case 4946, 4947, 4948:
+		return "firewall.rule_change"
+	case 7040:
+		return "service.start_mode_change"
 	case 5156:
 		return "network.connect"
 	case 5157:
 		return "network.block"
-	case 1102:
-		return "security.log_clear"
 	default:
 		return "windows.event"
 	}
@@ -402,11 +424,11 @@ func windowsEventKind(provider, channel string, eventID int) string {
 
 func windowsEventSeverity(eventID int, kind string) model.Severity {
 	switch eventID {
-	case 1102, 25:
+	case 104, 1100, 1102, 25:
 		return model.SeverityCritical
-	case 4697, 7045, 4720, 4728, 4732, 8, 10:
+	case 4719, 4697, 4698, 4699, 4700, 4701, 4702, 7040, 7045, 4720, 4722, 4724, 4728, 4732, 4756, 4946, 4947, 4948, 8, 10, 16:
 		return model.SeverityHigh
-	case 4625, 4648, 4672, 4698, 5157, 6, 7, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 23, 26, 29:
+	case 4625, 4648, 4672, 5157, 6, 7, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 23, 26, 29:
 		return model.SeverityMedium
 	case 3, 22, 5156:
 		return model.SeverityLow

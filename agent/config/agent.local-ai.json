@@ -2,7 +2,11 @@
   "agent_id": "",
   "tenant_id": "demo-tenant",
   "data_dir": "../data",
-  "poll_interval": "2s",
+  "poll_interval": "1s",
+  "detection": {
+    "auth_failure_threshold": 6,
+    "auth_failure_window": "5m"
+  },
   "sources": [],
   "api": {
     "enabled": false,

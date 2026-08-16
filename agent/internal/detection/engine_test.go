@@ -40,14 +40,28 @@ func TestDetectsWebWorkerShell(t *testing.T) {
 func TestAuthenticationBurst(t *testing.T) {
 	engine := New()
 	base := time.Now().UTC()
-	var findings []model.Finding
-	for i := 0; i < 10; i++ {
+	var allFindings []model.Finding
+	for i := 0; i < 6; i++ {
 		event := model.Event{Kind: "auth.failure", Timestamp: base.Add(time.Duration(i) * time.Second), Network: model.NetworkContext{SourceIP: "203.0.113.9"}, Actor: model.Actor{User: "admin"}}
 		event.Prepare()
-		findings = engine.Inspect(event)
+		allFindings = append(allFindings, engine.Inspect(event)...)
 	}
-	if !containsRule(findings, "NTS-AUTH-001") {
-		t.Fatalf("expected auth burst finding: %+v", findings)
+	if !containsRule(allFindings, "NTS-AUTH-001") {
+		t.Fatalf("expected auth burst finding: %+v", allFindings)
+	}
+}
+
+func TestAuthenticationBurstUsesConfiguredThreshold(t *testing.T) {
+	engine := NewWithOptions(Options{AuthFailureThreshold: 3, AuthFailureWindow: time.Minute})
+	base := time.Now().UTC()
+	var allFindings []model.Finding
+	for i := 0; i < 3; i++ {
+		event := model.Event{Kind: "auth.failure", Timestamp: base.Add(time.Duration(i) * time.Second), Network: model.NetworkContext{SourceIP: "203.0.113.9"}, Actor: model.Actor{User: "admin"}}
+		event.Prepare()
+		allFindings = append(allFindings, engine.Inspect(event)...)
+	}
+	if !containsRule(allFindings, "NTS-AUTH-001") {
+		t.Fatalf("expected configured auth burst finding: %+v", allFindings)
 	}
 }
 

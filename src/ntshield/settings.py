@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     database_path: Path = Path("./data/ntshield.db")
     rules_path: Path = Field(default_factory=default_rules_path)
     incident_window_seconds: int = 1800
-    anomaly_finding_threshold: float = 85.0
+    anomaly_finding_threshold: float = 75.0
     baseline_warmup_events: int = 30
     max_raw_field_chars: int = 2048
 

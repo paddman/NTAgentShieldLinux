@@ -113,3 +113,29 @@ func TestWindowsXPathUsesRecordCursorAndAllowlistedEventIDs(t *testing.T) {
 		t.Fatalf("query contains an unexpected line break: %q", query)
 	}
 }
+
+func TestWindowsSecurityHardeningEventsAreNormalized(t *testing.T) {
+	testCases := []struct {
+		eventID int
+		kind    string
+	}{
+		{104, "security.log_clear"},
+		{1100, "security.log_service_stopped"},
+		{4699, "persistence.scheduled_task"},
+		{4702, "persistence.scheduled_task"},
+		{4719, "security.audit_config"},
+		{4722, "identity.account_enable"},
+		{4724, "identity.account_password_reset"},
+		{4756, "identity.group_member_add"},
+		{4946, "firewall.rule_change"},
+		{7040, "service.start_mode_change"},
+	}
+	for _, testCase := range testCases {
+		if actual := windowsEventKind("Microsoft-Windows-Security-Auditing", "Security", testCase.eventID); actual != testCase.kind {
+			t.Fatalf("event ID %d: got %q, want %q", testCase.eventID, actual, testCase.kind)
+		}
+	}
+	if actual := windowsEventKind("Microsoft-Windows-Sysmon", "Microsoft-Windows-Sysmon/Operational", 16); actual != "security.sysmon_config_change" {
+		t.Fatalf("Sysmon event 16: got %q", actual)
+	}
+}

@@ -90,6 +90,13 @@ type Inventory struct {
 	MaxItems         int    `json:"max_items"`
 }
 
+// Detection controls the local deterministic detector. These settings only
+// affect alerting; they never authorize a containment or other state change.
+type Detection struct {
+	AuthFailureThreshold int    `json:"auth_failure_threshold"`
+	AuthFailureWindow    string `json:"auth_failure_window"`
+}
+
 type Transport struct {
 	Enabled            bool   `json:"enabled"`
 	Endpoint           string `json:"endpoint"`
@@ -118,6 +125,7 @@ type Config struct {
 	API           API            `json:"api"`
 	Tools         ToolPolicy     `json:"tools"`
 	AI            AI             `json:"ai"`
+	Detection     Detection      `json:"detection"`
 	Inventory     Inventory      `json:"inventory"`
 	Transport     Transport      `json:"transport"`
 	Central       Central        `json:"central"`
@@ -138,6 +146,10 @@ func Default() Config {
 			AllowedPaths: []string{"."},
 		},
 		AI: AI{Enabled: false, Timeout: "30s"},
+		Detection: Detection{
+			AuthFailureThreshold: 6,
+			AuthFailureWindow:    "5m",
+		},
 		Inventory: Inventory{
 			Enabled:          true,
 			Interval:         "15m",
@@ -219,6 +231,12 @@ func (c *Config) applyDefaults(configPath string) {
 	}
 	if c.Inventory.Interval == "" {
 		c.Inventory.Interval = "15m"
+	}
+	if c.Detection.AuthFailureThreshold == 0 {
+		c.Detection.AuthFailureThreshold = 6
+	}
+	if c.Detection.AuthFailureWindow == "" {
+		c.Detection.AuthFailureWindow = "5m"
 	}
 	if c.Inventory.CommandTimeout == "" {
 		c.Inventory.CommandTimeout = "10s"
@@ -380,6 +398,16 @@ func (c Config) Validate() error {
 		if c.Inventory.MaxItems < 1 || c.Inventory.MaxItems > 10000 {
 			return errors.New("inventory.max_items must be between 1 and 10000")
 		}
+	}
+	if c.Detection.AuthFailureThreshold < 2 || c.Detection.AuthFailureThreshold > 100 {
+		return errors.New("detection.auth_failure_threshold must be between 2 and 100")
+	}
+	authWindow, err := time.ParseDuration(c.Detection.AuthFailureWindow)
+	if err != nil {
+		return fmt.Errorf("invalid detection.auth_failure_window: %w", err)
+	}
+	if authWindow < 30*time.Second || authWindow > 24*time.Hour {
+		return errors.New("detection.auth_failure_window must be between 30s and 24h")
 	}
 	if c.Transport.Enabled {
 		if strings.TrimSpace(c.TenantID) == "" {

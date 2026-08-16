@@ -60,7 +60,7 @@ Supported configuration:
   "enabled": true,
   "kind": "sysmon",
   "channel": "Microsoft-Windows-Sysmon/Operational",
-  "event_ids": [1, 3, 6, 7, 8, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 25, 26, 29],
+  "event_ids": [1, 3, 4, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 29],
   "from_start": false,
   "max_batch": 512,
   "command_timeout": "20s"
@@ -73,20 +73,25 @@ Important mappings:
 |---|---|
 | Sysmon 1 | `process.start` |
 | Sysmon 3 | `network.connect` |
+| Sysmon 4 | `security.log_service_stopped` |
 | Sysmon 8 | `process.remote_thread` |
 | Sysmon 10 | `process.access` |
 | Sysmon 11 | `file.write` |
 | Sysmon 12-14 | `registry.modify` |
+| Sysmon 16 | `security.sysmon_config_change` |
 | Sysmon 19-21 | `persistence.wmi` |
 | Sysmon 22 | `dns.query` |
 | Sysmon 25 | `process.tamper` |
 | Security 4624/4625 | `auth.success` / `auth.failure` |
 | Security 4688 | `process.start` |
 | Security 4697 or System 7045 | `service.create` |
-| Security 4698 | `persistence.scheduled_task` |
-| Security 4720 | `identity.account_create` |
+| Security 4698-4702 | `persistence.scheduled_task` |
+| Security 4719 | `security.audit_config` |
+| Security 4720/4722/4724 | account creation, enablement, or password reset |
+| Security 4728/4732/4756 | `identity.group_member_add` |
+| Security 4946-4948 | `firewall.rule_change` |
 | Security 5156/5157 | `network.connect` / `network.block` |
-| Security 1102 | `security.log_clear` |
+| System 104 or Security 1102 | `security.log_clear` |
 
 ### Windows permissions
 
@@ -108,9 +113,9 @@ The journald collector invokes `journalctl` directly with fixed flags and valida
   "id": "linux-auth-journal",
   "enabled": true,
   "kind": "journald",
-  "identifiers": ["sshd", "sudo"],
+  "identifiers": ["sshd", "sudo", "su", "polkitd", "cron", "crond", "auditd", "systemd-logind"],
   "from_start": false,
-  "max_batch": 512,
+  "max_batch": 1024,
   "command_timeout": "15s"
 }
 ```
@@ -181,12 +186,17 @@ The agent identity needs read access to the audit log and execute/search permiss
 The deterministic engine raises dedicated findings for:
 
 - Windows Security log clear
+- Windows/Sysmon telemetry service or configuration changes
 - Sysmon process tampering
 - Sysmon remote thread creation
 - Scheduled task persistence
 - Service creation
 - Account creation
+- Account enablement or password reset
+- Privileged-group membership changes
+- Windows Firewall rule changes
 - Linux audit disablement or weakening
+- Other audit-policy changes in heightened mode
 - SELinux denials correlated as security evidence
 
 These detections produce findings, not automatic containment. Response still requires deterministic policy and, for state-changing actions, an exact action approval.

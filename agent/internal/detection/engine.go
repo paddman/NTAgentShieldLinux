@@ -22,7 +22,27 @@ type Engine struct {
 	auth  *authFailureTracker
 }
 
+type Options struct {
+	AuthFailureThreshold int
+	AuthFailureWindow    time.Duration
+}
+
+func DefaultOptions() Options {
+	return Options{AuthFailureThreshold: 6, AuthFailureWindow: 5 * time.Minute}
+}
+
 func New() *Engine {
+	return NewWithOptions(DefaultOptions())
+}
+
+func NewWithOptions(options Options) *Engine {
+	defaults := DefaultOptions()
+	if options.AuthFailureThreshold == 0 {
+		options.AuthFailureThreshold = defaults.AuthFailureThreshold
+	}
+	if options.AuthFailureWindow == 0 {
+		options.AuthFailureWindow = defaults.AuthFailureWindow
+	}
 	return &Engine{
 		rules: []Rule{
 			promptInjectionRule{},
@@ -35,7 +55,7 @@ func New() *Engine {
 			nativeHighSignalRule{},
 			newInventoryDriftRule(),
 		},
-		auth: newAuthFailureTracker(10, 5*time.Minute),
+		auth: newAuthFailureTracker(options.AuthFailureThreshold, options.AuthFailureWindow),
 	}
 }
 
@@ -242,7 +262,7 @@ func (t *authFailureTracker) Inspect(event model.Event) *model.Finding {
 	}
 	kept = append(kept, now)
 	t.entries[key] = kept
-	if len(kept) != t.threshold {
+	if len(kept) < t.threshold || len(kept)%t.threshold != 0 {
 		return nil
 	}
 	finding := model.NewFinding(event, "NTS-AUTH-001", "Authentication failure burst", fmt.Sprintf("Observed %d authentication failures from the same source/account within %s.", len(kept), t.window), "credential_access.brute_force", model.SeverityHigh, 88)

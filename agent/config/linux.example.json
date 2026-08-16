@@ -2,10 +2,14 @@
   "agent_id": "",
   "tenant_id": "replace-with-tenant-id",
   "data_dir": "/var/lib/ntagentshield",
-  "poll_interval": "2s",
+  "poll_interval": "1s",
+  "detection": {
+    "auth_failure_threshold": 6,
+    "auth_failure_window": "5m"
+  },
   "inventory": {
     "enabled": true,
-    "interval": "15m",
+    "interval": "5m",
     "command_timeout": "15s",
     "include_processes": true,
     "include_services": true,
@@ -18,9 +22,9 @@
       "id": "linux-auth-journal",
       "enabled": true,
       "kind": "journald",
-      "identifiers": ["sshd", "sudo"],
+      "identifiers": ["sshd", "sudo", "su", "polkitd", "cron", "crond", "auditd", "systemd-logind"],
       "from_start": false,
-      "max_batch": 512,
+      "max_batch": 1024,
       "command_timeout": "15s"
     },
     {
@@ -29,7 +33,7 @@
       "kind": "journald",
       "identifiers": ["kernel"],
       "from_start": false,
-      "max_batch": 256,
+      "max_batch": 512,
       "command_timeout": "15s"
     },
     {
@@ -38,7 +42,7 @@
       "kind": "journald",
       "identifiers": ["systemd"],
       "from_start": false,
-      "max_batch": 256,
+      "max_batch": 512,
       "command_timeout": "15s"
     },
     {
@@ -47,7 +51,7 @@
       "kind": "auditd",
       "path": "/var/log/audit/audit.log",
       "from_start": false,
-      "max_batch": 512,
+      "max_batch": 1024,
       "command_timeout": "15s"
     }
   ],

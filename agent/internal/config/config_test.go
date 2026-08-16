@@ -95,6 +95,35 @@ func TestLoadValidatesNativeSources(t *testing.T) {
 	}
 }
 
+func TestLoadAppliesAndValidatesDetectionSettings(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	content := `{
+		"poll_interval":"1s",
+		"api":{"enabled":false},
+		"detection":{"auth_failure_threshold":4,"auth_failure_window":"90s"}
+	}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Detection.AuthFailureThreshold != 4 || cfg.Detection.AuthFailureWindow != "90s" {
+		t.Fatalf("unexpected detection settings: %#v", cfg.Detection)
+	}
+
+	invalidPath := filepath.Join(dir, "invalid.json")
+	invalid := `{"poll_interval":"1s","api":{"enabled":false},"detection":{"auth_failure_threshold":1,"auth_failure_window":"5m"}}`
+	if err := os.WriteFile(invalidPath, []byte(invalid), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(invalidPath); err == nil {
+		t.Fatal("expected unsafe authentication failure threshold to be rejected")
+	}
+}
+
 func TestLoadRejectsUnsafeNativeSourceConfiguration(t *testing.T) {
 	testCases := []string{
 		`{"poll_interval":"1s","api":{"enabled":false},"native_sources":[{"id":"../cursor","enabled":true,"kind":"journald","units":["sshd.service"]}]}`,

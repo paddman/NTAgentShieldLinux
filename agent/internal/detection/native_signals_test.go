@@ -22,7 +22,11 @@ func TestNativeHighSignalRule(t *testing.T) {
 		{"service.create", "Service installed", "NTS-NATIVE-005", model.SeverityHigh, true},
 		{"identity.account_create", "User created", "NTS-NATIVE-006", model.SeverityHigh, true},
 		{"security.audit_config", "audit_enabled=0", "NTS-NATIVE-007", model.SeverityCritical, true},
-		{"security.audit_config", "audit rule added", "", "", false},
+		{"security.audit_config", "audit rule added", "NTS-NATIVE-009", model.SeverityHigh, true},
+		{"security.sysmon_config_change", "Sysmon configuration changed", "NTS-NATIVE-010", model.SeverityHigh, true},
+		{"identity.group_member_add", "Administrator added to Domain Admins", "NTS-NATIVE-011", model.SeverityHigh, true},
+		{"identity.account_enable", "Account enabled", "NTS-NATIVE-012", model.SeverityHigh, true},
+		{"firewall.rule_change", "Firewall rule added", "NTS-NATIVE-013", model.SeverityHigh, true},
 	}
 	for _, testCase := range testCases {
 		event := model.Event{Kind: testCase.kind, Message: testCase.message, Trust: model.TrustUntrustedTelemetry}

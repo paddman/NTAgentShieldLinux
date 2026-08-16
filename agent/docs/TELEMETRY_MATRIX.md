@@ -10,11 +10,11 @@ Legend: **Now** implemented in the foundation, **Next** planned for near-term ag
 | Network/System | RFC3164-style Syslog | Now | security-control disable patterns, generic evidence |
 | Endpoint | Normalized JSON events | Now | process/file/network behavior rules |
 | Code | Local source tree | Now | secrets, injection precursors, unsafe APIs, supply-chain patterns |
-| Windows | Windows Event Log | Next | logon, process, service, scheduled task, account changes |
-| Windows | Sysmon | Next | process tree, network, file, registry, tampering |
+| Windows | Windows Event Log | Now | logon, process, service, scheduled task, audit/firewall, account and group changes |
+| Windows | Sysmon | Now | process tree, network, file, registry, tampering, telemetry configuration |
 | Windows | ETW | Next | PowerShell, DNS, process/image, service-specific telemetry |
-| Linux | journald | Next | service, auth, kernel, application events |
-| Linux | auditd | Next | exec, file, identity, privilege changes |
+| Linux | journald | Now | service, auth, privilege, kernel, and authentication-service events |
+| Linux | auditd | Now | exec, file, identity, privilege, SELinux, and audit-policy changes |
 | Linux | eBPF | Next | process, syscall, file, socket behavior with bounded overhead |
 | Web | IIS Failed Request Tracing | Next | exploit request-to-error correlation |
 | Web | Nginx/Apache error logs | Next | upstream failures, module/config anomalies |

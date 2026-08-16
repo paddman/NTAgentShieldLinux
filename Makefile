@@ -1,22 +1,24 @@
 .PHONY: install dev test lint serve replay docker agent agent-test agent-race agent-fmt agent-inventory test-all
 
+PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
+
 install:
-	python -m pip install .
+	$(PYTHON) -m pip install .
 
 dev:
-	python -m pip install -e '.[dev]'
+	$(PYTHON) -m pip install -e '.[dev]'
 
 test:
-	pytest --cov=ntshield --cov-report=term-missing
+	$(PYTHON) -m pytest --cov=ntshield --cov-report=term-missing
 
 lint:
-	ruff check src tests
+	$(PYTHON) -m ruff check src tests
 
 serve:
-	ntshield serve --reload
+	$(PYTHON) -m ntshield.cli serve --reload
 
 replay:
-	ntshield replay examples/zero_day_web_chain.jsonl
+	$(PYTHON) -m ntshield.cli replay examples/zero_day_web_chain.jsonl
 
 docker:
 	docker compose up --build

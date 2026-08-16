@@ -105,11 +105,19 @@ func New(cfg config.Config, logger *log.Logger) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
+	authFailureWindow, err := time.ParseDuration(cfg.Detection.AuthFailureWindow)
+	if err != nil {
+		_ = journal.Close()
+		return nil, fmt.Errorf("initialize authentication-failure window: %w", err)
+	}
 	runtime := &Runtime{
-		cfg:       cfg,
-		hostname:  hostname,
-		journal:   journal,
-		detector:  detection.New(),
+		cfg:      cfg,
+		hostname: hostname,
+		journal:  journal,
+		detector: detection.NewWithOptions(detection.Options{
+			AuthFailureThreshold: cfg.Detection.AuthFailureThreshold,
+			AuthFailureWindow:    authFailureWindow,
+		}),
 		logger:    logger,
 		startedAt: time.Now().UTC(),
 	}

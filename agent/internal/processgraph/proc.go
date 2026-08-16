@@ -172,6 +172,27 @@ func parseProcStat(content string) (procStat, error) {
 	return procStat{pid: pid, ppid: ppid, startTicks: startTicks}, nil
 }
 
+// StartTimeTicks reads the PID reuse discriminator from a fixed /proc path.
+// It is intentionally separate from PID-only lookup callers in other local
+// collectors.
+func StartTimeTicks(procRoot string, pid int) (uint64, error) {
+	if pid <= 0 {
+		return 0, errors.New("invalid pid")
+	}
+	content, err := readFileLimited(filepath.Join(procRoot, strconv.Itoa(pid), "stat"), maxProcStatBytes)
+	if err != nil {
+		return 0, err
+	}
+	stat, err := parseProcStat(string(content))
+	if err != nil {
+		return 0, err
+	}
+	if stat.pid != pid {
+		return 0, errors.New("proc stat pid mismatch")
+	}
+	return stat.startTicks, nil
+}
+
 func parseProcStatus(content string) map[string]string {
 	result := map[string]string{}
 	scanner := bufio.NewScanner(strings.NewReader(content))

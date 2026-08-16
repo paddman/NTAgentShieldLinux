@@ -40,6 +40,8 @@ On Linux, the auditd collector assembles related records by audit serial before 
 
 The Linux process graph periodically reconciles bounded `/proc` observations. A process identity is deterministic over `boot_id_hash`, PID, and `/proc/<pid>/stat` start ticks, so a reused PID is a new node. Graph checkpoints advance only after recovered process start/exit evidence is journaled; incomplete or capped scans do not infer exits. The graph has no response authority and only enriches telemetry with a matching current process identity.
 
+The Linux process-aware network inventory reads the fixed `/proc/net/{tcp,tcp6,udp,udp6}` tables and `/proc/<pid>/fd` links directly. It joins socket inodes only to an active process graph node with an exact PID/start-ticks match, then emits bounded `network.listen` or `network.connection` evidence. Its in-memory known-socket set is advanced only after evidence and findings are journaled. Missing permissions, disappearing processes, and PID reuse leave ownership unresolved rather than guessed.
+
 ### Redaction
 
 Redaction occurs before persistence and before AI transfer. It handles bearer tokens, common secret assignments, private keys, payment-number patterns, and nested secret-like fields. Redaction is defense in depth, not a substitute for collecting the minimum necessary fields.

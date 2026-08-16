@@ -23,6 +23,7 @@ import (
 	"github.com/paddman/NTAgentShield/internal/enrollment"
 	"github.com/paddman/NTAgentShield/internal/inventory"
 	"github.com/paddman/NTAgentShield/internal/model"
+	"github.com/paddman/NTAgentShield/internal/networkinventory"
 	"github.com/paddman/NTAgentShield/internal/processgraph"
 	"github.com/paddman/NTAgentShield/internal/redact"
 	"github.com/paddman/NTAgentShield/internal/store"
@@ -41,6 +42,8 @@ type Runtime struct {
 	inventoryInterval        time.Duration
 	processGraph             *processgraph.Graph
 	processGraphInterval     time.Duration
+	processNetwork           *networkinventory.Collector
+	processNetworkInterval   time.Duration
 	transportOutbox          *transport.Outbox
 	transportSender          *transport.Sender
 	transportFlushInterval   time.Duration
@@ -52,12 +55,14 @@ type Runtime struct {
 	inventoryCount           atomic.Uint64
 	nativeEventCount         atomic.Uint64
 	processGraphEventCount   atomic.Uint64
+	processNetworkEventCount atomic.Uint64
 	transportSentCount       atomic.Uint64
 	transportDeadLetterCount atomic.Uint64
 	transportErrorCount      atomic.Uint64
 	certificateRenewalCount  atomic.Uint64
 	lastInventoryNano        atomic.Int64
 	lastProcessGraphNano     atomic.Int64
+	lastProcessNetworkNano   atomic.Int64
 	lastTransportSuccessNano atomic.Int64
 	lastCertificateRenewNano atomic.Int64
 	central                  *central.Client
@@ -90,6 +95,12 @@ type Status struct {
 	ProcessGraphExited       int            `json:"process_graph_exited"`
 	ProcessGraphReconciles   uint64         `json:"process_graph_reconciliations"`
 	LastProcessGraphAt       *time.Time     `json:"last_process_graph_at,omitempty"`
+	ProcessNetworkEnabled    bool           `json:"process_network_enabled"`
+	ProcessNetworkEvents     uint64         `json:"process_network_events"`
+	ProcessNetworkSockets    int            `json:"process_network_sockets"`
+	ProcessNetworkScans      uint64         `json:"process_network_scans"`
+	ProcessNetworkWarnings   uint64         `json:"process_network_warnings"`
+	LastProcessNetworkAt     *time.Time     `json:"last_process_network_at,omitempty"`
 	LastInventoryAt          *time.Time     `json:"last_inventory_at,omitempty"`
 	InventoryInterval        string         `json:"inventory_interval,omitempty"`
 	TransportEnabled         bool           `json:"transport_enabled"`
@@ -227,6 +238,28 @@ func New(cfg config.Config, logger *log.Logger) (*Runtime, error) {
 			runtime.processGraphInterval = interval
 		}
 	}
+	if cfg.ProcessNetwork.Enabled && goruntime.GOOS == "linux" {
+		if runtime.processGraph == nil {
+			logger.Printf("Linux process network attribution unavailable: process graph is not available")
+		} else {
+			interval, err := time.ParseDuration(cfg.ProcessNetwork.ReconcileInterval)
+			if err != nil {
+				_ = journal.Close()
+				return nil, fmt.Errorf("initialize process network interval: %w", err)
+			}
+			collector, err := networkinventory.New(runtime.processGraph, networkinventory.Options{
+				MaxProcesses: cfg.ProcessNetwork.MaxProcesses,
+				MaxSockets:   cfg.ProcessNetwork.MaxSockets,
+				MaxFDs:       cfg.ProcessNetwork.MaxFileDescriptors,
+			})
+			if err != nil {
+				logger.Printf("Linux process network attribution unavailable: %v", err)
+			} else {
+				runtime.processNetwork = collector
+				runtime.processNetworkInterval = interval
+			}
+		}
+	}
 	if cfg.Transport.Enabled {
 		outbox, err := transport.OpenOutbox(cfg.DataDir)
 		if err != nil {
@@ -301,6 +334,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 		"signed_baseline_enabled": r.baselineStore != nil,
 		"inventory_interval":      r.cfg.Inventory.Interval,
 		"process_graph_enabled":   r.processGraph != nil,
+		"process_network_enabled": r.processNetwork != nil,
 		"transport_enabled":       r.transportSender != nil,
 		"central_enabled":         r.central != nil,
 		"certificate_auto_renew":  r.cfg.Transport.AutoRenew,
@@ -336,6 +370,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 	}
 
 	r.collectProcessGraph(ctx, true)
+	r.collectProcessNetwork(ctx, true)
 	r.collectInventory(ctx, true)
 	r.poll(ctx)
 	ticker := time.NewTicker(r.cfg.PollInterval)
@@ -352,6 +387,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 		case <-ticker.C:
 			r.poll(ctx)
 			r.collectProcessGraph(ctx, false)
+			r.collectProcessNetwork(ctx, false)
 			r.collectInventory(ctx, false)
 		}
 	}
@@ -548,6 +584,33 @@ func (r *Runtime) collectProcessGraph(ctx context.Context, force bool) {
 	r.lastProcessGraphNano.Store(time.Now().UTC().UnixNano())
 }
 
+func (r *Runtime) collectProcessNetwork(ctx context.Context, force bool) {
+	if r.processNetwork == nil || ctx.Err() != nil {
+		return
+	}
+	lastNano := r.lastProcessNetworkNano.Load()
+	if !force && lastNano != 0 && time.Since(time.Unix(0, lastNano)) < r.processNetworkInterval {
+		return
+	}
+	batch, err := r.processNetwork.Reconcile(ctx)
+	if err != nil {
+		r.recordCollectorError("linux-process-network", err)
+		return
+	}
+	for _, event := range batch.Events {
+		if _, err := r.process(event); err != nil {
+			r.recordCollectorError("linux-process-network", err)
+			return
+		}
+		r.processNetworkEventCount.Add(1)
+	}
+	if err := batch.Acknowledge(); err != nil {
+		r.recordCollectorError("linux-process-network/checkpoint", err)
+		return
+	}
+	r.lastProcessNetworkNano.Store(time.Now().UTC().UnixNano())
+}
+
 func (r *Runtime) recordCollectorError(collector string, err error) {
 	if err == nil {
 		return
@@ -618,6 +681,9 @@ func (r *Runtime) Status() Status {
 	if r.processGraph != nil {
 		sourceCount++
 	}
+	if r.processNetwork != nil {
+		sourceCount++
+	}
 	var lastInventoryAt *time.Time
 	if lastNano := r.lastInventoryNano.Load(); lastNano != 0 {
 		value := time.Unix(0, lastNano).UTC()
@@ -625,9 +691,14 @@ func (r *Runtime) Status() Status {
 	}
 	var lastTransportSuccessAt *time.Time
 	var lastProcessGraphAt *time.Time
+	var lastProcessNetworkAt *time.Time
 	if lastNano := r.lastProcessGraphNano.Load(); lastNano != 0 {
 		value := time.Unix(0, lastNano).UTC()
 		lastProcessGraphAt = &value
+	}
+	if lastNano := r.lastProcessNetworkNano.Load(); lastNano != 0 {
+		value := time.Unix(0, lastNano).UTC()
+		lastProcessNetworkAt = &value
 	}
 	if lastNano := r.lastTransportSuccessNano.Load(); lastNano != 0 {
 		value := time.Unix(0, lastNano).UTC()
@@ -669,6 +740,10 @@ func (r *Runtime) Status() Status {
 	if r.processGraph != nil {
 		processGraphStats = r.processGraph.Stats()
 	}
+	processNetworkStats := networkinventory.Stats{}
+	if r.processNetwork != nil {
+		processNetworkStats = r.processNetwork.Stats()
+	}
 	return Status{
 		Status:                   "running",
 		AgentID:                  r.cfg.AgentID,
@@ -696,6 +771,12 @@ func (r *Runtime) Status() Status {
 		ProcessGraphExited:       processGraphStats.ExitedProcesses,
 		ProcessGraphReconciles:   processGraphStats.Reconciliations,
 		LastProcessGraphAt:       lastProcessGraphAt,
+		ProcessNetworkEnabled:    r.processNetwork != nil,
+		ProcessNetworkEvents:     r.processNetworkEventCount.Load(),
+		ProcessNetworkSockets:    processNetworkStats.KnownSockets,
+		ProcessNetworkScans:      processNetworkStats.Scans,
+		ProcessNetworkWarnings:   processNetworkStats.Warnings,
+		LastProcessNetworkAt:     lastProcessNetworkAt,
 		LastInventoryAt:          lastInventoryAt,
 		InventoryInterval:        r.cfg.Inventory.Interval,
 		TransportEnabled:         r.transportSender != nil,

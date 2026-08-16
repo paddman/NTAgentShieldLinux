@@ -52,6 +52,7 @@ flowchart LR
 - Native asset inventory สำหรับ OS, network interfaces, process, service, listening socket และ installed software/package
 - Native Windows Event Log และ Sysmon collector พร้อม cursor ที่ persist หลัง processing สำเร็จ
 - Native Linux journald และ auditd collector พร้อม bounded command/file collection
+- Linux process-aware socket inventory ที่ผูก `/proc/net` socket inode กับ process GUID จาก PID/start ticks แบบ bounded และไม่เดา ownership เมื่อ PID ถูก reuse
 - Parsers สำหรับ IIS W3C, Nginx combined, MySQL general log, Syslog, normalized JSON และ raw text
 - Deterministic detections สำหรับ prompt injection ใน telemetry, encoded PowerShell, web-worker-to-shell, path traversal, high-risk SQL, security-control disabling, webroot writes และ authentication bursts
 - Native high-signal detections สำหรับ log clear, process tampering, remote thread, scheduled task, service creation, account creation, audit disabling และ SELinux denial

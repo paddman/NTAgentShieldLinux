@@ -270,6 +270,22 @@ func (g *Graph) Stats() Stats {
 	return stats
 }
 
+// Lookup returns a process only when both PID and start ticks match. Callers
+// that only know a PID must not use it for attribution because PIDs are reused.
+func (g *Graph) Lookup(pid int, startTicks uint64) (Process, bool) {
+	if pid <= 0 || startTicks == 0 {
+		return Process{}, false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, process := range g.state.Active {
+		if process.PID == pid && process.StartTimeTicks == startTicks {
+			return process, true
+		}
+	}
+	return Process{}, false
+}
+
 func ProcessGUID(bootIDHash string, pid int, startTicks uint64) string {
 	digest := sha256.Sum256([]byte(strings.Join([]string{"linux-process", bootIDHash, fmt.Sprintf("%d", pid), fmt.Sprintf("%d", startTicks)}, "\x00")))
 	return "proc_" + hex.EncodeToString(digest[:])

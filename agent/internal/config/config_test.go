@@ -99,6 +99,9 @@ func TestLoadValidatesNativeSources(t *testing.T) {
 	if !cfg.ProcessGraph.Enabled || cfg.ProcessGraph.ReconcileInterval != "30s" || cfg.ProcessGraph.MaxProcesses != 4096 || cfg.ProcessGraph.MaxExitedProcesses != 2048 || cfg.ProcessGraph.MaxCommandLineBytes != 4096 || cfg.ProcessGraph.MaxExecutableHashBytes != 128*1024*1024 {
 		t.Fatalf("process graph defaults were not applied: %#v", cfg.ProcessGraph)
 	}
+	if !cfg.ProcessNetwork.Enabled || cfg.ProcessNetwork.ReconcileInterval != "30s" || cfg.ProcessNetwork.MaxProcesses != 4096 || cfg.ProcessNetwork.MaxSockets != 8192 || cfg.ProcessNetwork.MaxFileDescriptors != 65536 {
+		t.Fatalf("process network defaults were not applied: %#v", cfg.ProcessNetwork)
+	}
 }
 
 func TestLoadAppliesAndValidatesDetectionSettings(t *testing.T) {
@@ -193,6 +196,34 @@ func TestLoadRejectsUnsafeProcessGraphBounds(t *testing.T) {
 	}
 	if _, err := Load(path); err == nil {
 		t.Fatal("expected excessive process graph memory budget to be rejected")
+	}
+}
+
+func TestLoadRejectsUnsafeProcessNetworkBounds(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	content := `{
+		"poll_interval":"1s",
+		"api":{"enabled":false},
+		"process_network":{"enabled":true,"reconcile_interval":"500ms","max_processes":4096,"max_sockets":8192,"max_file_descriptors":65536}
+	}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("expected unsafe process network interval to be rejected")
+	}
+
+	content = `{
+		"poll_interval":"1s",
+		"api":{"enabled":false},
+		"process_network":{"enabled":true,"reconcile_interval":"30s","max_processes":4096,"max_sockets":32768,"max_file_descriptors":8192}
+	}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("expected incompatible process network bounds to be rejected")
 	}
 }
 

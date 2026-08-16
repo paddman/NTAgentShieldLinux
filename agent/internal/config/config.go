@@ -105,6 +105,17 @@ type ProcessGraph struct {
 	MaxExecutableHashBytes int64  `json:"max_executable_hash_bytes"`
 }
 
+// ProcessNetwork controls the Linux-only socket-to-process attribution loop.
+// It reads fixed /proc files locally and cannot accept remote filters, paths,
+// programs, or response requests.
+type ProcessNetwork struct {
+	Enabled            bool   `json:"enabled"`
+	ReconcileInterval  string `json:"reconcile_interval"`
+	MaxProcesses       int    `json:"max_processes"`
+	MaxSockets         int    `json:"max_sockets"`
+	MaxFileDescriptors int    `json:"max_file_descriptors"`
+}
+
 // Detection controls the local deterministic detector. These settings only
 // affect alerting; they never authorize a containment or other state change.
 type Detection struct {
@@ -130,21 +141,22 @@ type Transport struct {
 }
 
 type Config struct {
-	AgentID       string         `json:"agent_id"`
-	TenantID      string         `json:"tenant_id"`
-	DataDir       string         `json:"data_dir"`
-	PollInterval  time.Duration  `json:"-"`
-	Poll          string         `json:"poll_interval"`
-	Sources       []Source       `json:"sources"`
-	NativeSources []NativeSource `json:"native_sources"`
-	API           API            `json:"api"`
-	Tools         ToolPolicy     `json:"tools"`
-	AI            AI             `json:"ai"`
-	Detection     Detection      `json:"detection"`
-	Inventory     Inventory      `json:"inventory"`
-	ProcessGraph  ProcessGraph   `json:"process_graph"`
-	Transport     Transport      `json:"transport"`
-	Central       Central        `json:"central"`
+	AgentID        string         `json:"agent_id"`
+	TenantID       string         `json:"tenant_id"`
+	DataDir        string         `json:"data_dir"`
+	PollInterval   time.Duration  `json:"-"`
+	Poll           string         `json:"poll_interval"`
+	Sources        []Source       `json:"sources"`
+	NativeSources  []NativeSource `json:"native_sources"`
+	API            API            `json:"api"`
+	Tools          ToolPolicy     `json:"tools"`
+	AI             AI             `json:"ai"`
+	Detection      Detection      `json:"detection"`
+	Inventory      Inventory      `json:"inventory"`
+	ProcessGraph   ProcessGraph   `json:"process_graph"`
+	ProcessNetwork ProcessNetwork `json:"process_network"`
+	Transport      Transport      `json:"transport"`
+	Central        Central        `json:"central"`
 }
 
 func Default() Config {
@@ -183,6 +195,13 @@ func Default() Config {
 			MaxExitedProcesses:     2048,
 			MaxCommandLineBytes:    4096,
 			MaxExecutableHashBytes: 128 * 1024 * 1024,
+		},
+		ProcessNetwork: ProcessNetwork{
+			Enabled:            true,
+			ReconcileInterval:  "30s",
+			MaxProcesses:       4096,
+			MaxSockets:         8192,
+			MaxFileDescriptors: 65536,
 		},
 		Transport: Transport{
 			Enabled:            false,
@@ -285,6 +304,18 @@ func (c *Config) applyDefaults(configPath string) {
 	}
 	if c.ProcessGraph.MaxExecutableHashBytes <= 0 {
 		c.ProcessGraph.MaxExecutableHashBytes = 128 * 1024 * 1024
+	}
+	if c.ProcessNetwork.ReconcileInterval == "" {
+		c.ProcessNetwork.ReconcileInterval = "30s"
+	}
+	if c.ProcessNetwork.MaxProcesses <= 0 {
+		c.ProcessNetwork.MaxProcesses = 4096
+	}
+	if c.ProcessNetwork.MaxSockets <= 0 {
+		c.ProcessNetwork.MaxSockets = 8192
+	}
+	if c.ProcessNetwork.MaxFileDescriptors <= 0 {
+		c.ProcessNetwork.MaxFileDescriptors = 65536
 	}
 	if c.Transport.CertFile == "" {
 		c.Transport.CertFile = "certs/client.crt"
@@ -477,6 +508,27 @@ func (c Config) Validate() error {
 		}
 		if int64(c.ProcessGraph.MaxProcesses+c.ProcessGraph.MaxExitedProcesses)*int64(c.ProcessGraph.MaxCommandLineBytes) > 48*1024*1024 {
 			return errors.New("process_graph retained command-line memory budget exceeds 48 MiB")
+		}
+	}
+	if c.ProcessNetwork.Enabled {
+		interval, err := time.ParseDuration(c.ProcessNetwork.ReconcileInterval)
+		if err != nil {
+			return fmt.Errorf("invalid process_network.reconcile_interval: %w", err)
+		}
+		if interval < time.Second || interval > time.Hour {
+			return errors.New("process_network.reconcile_interval must be between 1s and 1h")
+		}
+		if c.ProcessNetwork.MaxProcesses < 1 || c.ProcessNetwork.MaxProcesses > 16384 {
+			return errors.New("process_network.max_processes must be between 1 and 16384")
+		}
+		if c.ProcessNetwork.MaxSockets < 1 || c.ProcessNetwork.MaxSockets > 32768 {
+			return errors.New("process_network.max_sockets must be between 1 and 32768")
+		}
+		if c.ProcessNetwork.MaxFileDescriptors < 1 || c.ProcessNetwork.MaxFileDescriptors > 262144 {
+			return errors.New("process_network.max_file_descriptors must be between 1 and 262144")
+		}
+		if c.ProcessNetwork.MaxSockets > c.ProcessNetwork.MaxFileDescriptors {
+			return errors.New("process_network.max_sockets cannot exceed max_file_descriptors")
 		}
 	}
 	if c.Detection.AuthFailureThreshold < 2 || c.Detection.AuthFailureThreshold > 100 {

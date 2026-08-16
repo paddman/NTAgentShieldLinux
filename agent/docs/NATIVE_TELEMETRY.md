@@ -210,6 +210,22 @@ The Linux-only process graph reads fixed `/proc` files directly; it does not inv
 
 Each node includes a process GUID derived from the boot hash, PID, and start ticks; parent GUID; executable, command line, UID/EUID/GID/EGID, username, login/session identifiers, namespaces, cgroup/container ID, capability masks, executable SHA-256 plus inode/device, and start/stop timestamps. Command lines are redacted before the graph checkpoint is persisted. Permission-denied, disappearing, or scan-capped processes are not treated as exits. Commands and state are bounded; executable hashing is skipped above the configured cap rather than reading an unlimited file.
 
+## Linux process-aware network inventory
+
+The Linux-only network inventory reads only the fixed `/proc/net/{tcp,tcp6,udp,udp6}` tables and `/proc/<pid>/fd` symlinks. It resolves each socket inode only against a graph node whose PID **and** start ticks still match, so PID reuse cannot transfer a socket to a previous process. It produces `network.listen` and `network.connection` evidence with process GUID, PID, executable, user, cgroup/container context, local/remote address, protocol, and socket state.
+
+```json
+"process_network": {
+  "enabled": true,
+  "reconcile_interval": "30s",
+  "max_processes": 4096,
+  "max_sockets": 8192,
+  "max_file_descriptors": 65536
+}
+```
+
+All scans are bounded. Permission failures and disappearing processes or file descriptors are treated as incomplete observations, never as a reason to infer ownership or issue a response. Newly observed sockets become known only after their event and any findings have been journaled successfully; there is no shell, remote filter, or response interface.
+
 ## High-signal native detections
 
 The deterministic engine raises dedicated findings for:

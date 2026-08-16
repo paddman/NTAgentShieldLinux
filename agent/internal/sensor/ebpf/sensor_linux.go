@@ -525,6 +525,10 @@ func hasBPFCapabilities() bool {
 	if unix.Capget(&header, &data[0]) != nil {
 		return false
 	}
+	return hasBPFEffectiveCapabilities(data)
+}
+
+func hasBPFEffectiveCapabilities(data [2]unix.CapUserData) bool {
 	has := func(capability uint) bool {
 		return data[capability/32].Effective&(uint32(1)<<(capability%32)) != 0
 	}

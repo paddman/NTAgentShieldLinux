@@ -242,6 +242,8 @@ The ring buffer is a power of two from 1–64 MiB and the user-space normalizer 
 
 The sensor requires Linux kernel 5.8+, kernel BTF, and either `CAP_BPF` plus `CAP_PERFMON` or `CAP_SYS_ADMIN`. If any check, program load, or hook attachment fails, it is disabled with a precise health fallback reason; the core agent continues using only its configured auditd and/or journald collectors. It never invokes a shell as fallback.
 
+With `privilege_separation.enabled`, only `ntagentshield-sensor` receives `CAP_BPF` and `CAP_PERFMON`; the Core does not load BPF or retain capabilities. The helper exposes only `sensor.poll` over its local Unix socket. Its 8,192-event queue is bounded, queue loss is reported with sensor health, and one batch remains pending until the Core has persisted every event and finding and returns the exact batch ID. No path, filter, attach point, BPF bytecode, response request, or command is accepted by this interface.
+
 ## High-signal native detections
 
 The deterministic engine raises dedicated findings for:

@@ -27,6 +27,13 @@
     "ring_buffer_bytes": 16777216,
     "max_events_per_sec": 20000
   },
+  "privilege_separation": {
+    "enabled": true,
+    "sensor_socket": "/run/ntagentshield-sensor/sensor.sock",
+    "response_socket": "/run/ntagentshield-response/response.sock",
+    "max_message_bytes": 262144,
+    "request_timeout": "5s"
+  },
   "inventory": {
     "enabled": true,
     "interval": "5m",

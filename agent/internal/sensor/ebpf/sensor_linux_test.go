@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	cebpf "github.com/cilium/ebpf"
+	"golang.org/x/sys/unix"
 )
 
 func TestNormalizeTCPEventIsDeterministicAndBounded(t *testing.T) {
@@ -28,6 +29,21 @@ func TestNormalizeTCPEventIsDeterministicAndBounded(t *testing.T) {
 	metadata := first.Attributes["ebpf"].(map[string]interface{})
 	if metadata["cgroup_id"] != "77" || metadata["path"] != "/usr/bin/curl" {
 		t.Fatalf("eBPF metadata was not preserved: %#v", metadata)
+	}
+}
+
+func TestCapabilityCheckFailsClosedWithoutRequiredPair(t *testing.T) {
+	data := [2]unix.CapUserData{}
+	if hasBPFEffectiveCapabilities(data) {
+		t.Fatal("empty capability set was accepted")
+	}
+	data[unix.CAP_BPF/32].Effective |= uint32(1) << (unix.CAP_BPF % 32)
+	if hasBPFEffectiveCapabilities(data) {
+		t.Fatal("CAP_BPF without CAP_PERFMON was accepted")
+	}
+	data[unix.CAP_PERFMON/32].Effective |= uint32(1) << (unix.CAP_PERFMON % 32)
+	if !hasBPFEffectiveCapabilities(data) {
+		t.Fatal("required CAP_BPF+CAP_PERFMON pair was rejected")
 	}
 }
 

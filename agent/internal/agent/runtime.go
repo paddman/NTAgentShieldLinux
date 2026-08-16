@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/paddman/NTAgentShield/internal/processgraph"
 	"github.com/paddman/NTAgentShield/internal/redact"
 	ebpfsensor "github.com/paddman/NTAgentShield/internal/sensor/ebpf"
+	"github.com/paddman/NTAgentShield/internal/sensoripc"
 	"github.com/paddman/NTAgentShield/internal/store"
 	"github.com/paddman/NTAgentShield/internal/transport"
 )
@@ -46,6 +48,9 @@ type Runtime struct {
 	processNetwork           *networkinventory.Collector
 	processNetworkInterval   time.Duration
 	ebpfSensor               *ebpfsensor.Sensor
+	ebpfHelper               *sensoripc.Client
+	ebpfHelperHealthMu       sync.RWMutex
+	ebpfHelperHealth         sensoripc.Health
 	ebpfFallbackReason       string
 	transportOutbox          *transport.Outbox
 	transportSender          *transport.Sender
@@ -115,6 +120,7 @@ type Status struct {
 	EBPFThrottledEvents      uint64         `json:"ebpf_throttled_events"`
 	EBPFLastEventAt          *time.Time     `json:"ebpf_last_event_at,omitempty"`
 	EBPFFallbackReason       string         `json:"ebpf_fallback_reason,omitempty"`
+	EBPFHelperQueueLoss      uint64         `json:"ebpf_helper_queue_loss"`
 	LastInventoryAt          *time.Time     `json:"last_inventory_at,omitempty"`
 	InventoryInterval        string         `json:"inventory_interval,omitempty"`
 	TransportEnabled         bool           `json:"transport_enabled"`
@@ -275,7 +281,19 @@ func New(cfg config.Config, logger *log.Logger) (*Runtime, error) {
 		}
 	}
 	if cfg.EBPFSensor.Enabled && goruntime.GOOS == "linux" {
-		if runtime.processGraph == nil {
+		if cfg.PrivilegeSeparation.Enabled {
+			timeout, err := time.ParseDuration(cfg.PrivilegeSeparation.RequestTimeout)
+			if err != nil {
+				_ = journal.Close()
+				return nil, fmt.Errorf("initialize sensor helper timeout: %w", err)
+			}
+			client, err := sensoripc.NewClient(cfg.PrivilegeSeparation.SensorSocket, cfg.PrivilegeSeparation.MaxMessageBytes, 32, timeout, 100*time.Millisecond)
+			if err != nil {
+				_ = journal.Close()
+				return nil, fmt.Errorf("initialize sensor helper client: %w", err)
+			}
+			runtime.ebpfHelper = client
+		} else if runtime.processGraph == nil {
 			runtime.ebpfFallbackReason = "process graph is unavailable"
 			logger.Printf("Linux eBPF sensor unavailable: process graph is not available; auditd/journald fallback continues")
 		} else {
@@ -366,7 +384,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 		"inventory_interval":      r.cfg.Inventory.Interval,
 		"process_graph_enabled":   r.processGraph != nil,
 		"process_network_enabled": r.processNetwork != nil,
-		"ebpf_sensor_configured":  r.ebpfSensor != nil,
+		"ebpf_sensor_configured":  r.ebpfSensor != nil || r.ebpfHelper != nil,
 		"transport_enabled":       r.transportSender != nil,
 		"central_enabled":         r.central != nil,
 		"certificate_auto_renew":  r.cfg.Transport.AutoRenew,
@@ -645,6 +663,10 @@ func (r *Runtime) collectProcessNetwork(ctx context.Context, force bool) {
 }
 
 func (r *Runtime) startEBPFSensor(ctx context.Context) {
+	if r.ebpfHelper != nil {
+		go r.runSensorHelper(ctx)
+		return
+	}
 	if r.ebpfSensor == nil {
 		return
 	}
@@ -656,6 +678,45 @@ func (r *Runtime) startEBPFSensor(ctx context.Context) {
 		return nil
 	}); err != nil {
 		r.logger.Printf("Linux eBPF sensor unavailable: %v; auditd/journald fallback continues", err)
+	}
+}
+
+func (r *Runtime) runSensorHelper(ctx context.Context) {
+	lastError := ""
+	for ctx.Err() == nil {
+		err := r.ebpfHelper.Run(ctx, func(event model.Event) error {
+			if _, err := r.process(event); err != nil {
+				return err
+			}
+			r.ebpfEventCount.Add(1)
+			return nil
+		}, func(health sensoripc.Health) {
+			r.ebpfHelperHealthMu.Lock()
+			r.ebpfHelperHealth = health
+			r.ebpfHelperHealthMu.Unlock()
+		})
+		if ctx.Err() != nil {
+			return
+		}
+		message := "sensor helper stopped"
+		if err != nil {
+			message = err.Error()
+		}
+		if message != lastError {
+			r.logger.Printf("Linux sensor helper unavailable: %v; auditd/journald fallback continues", err)
+			lastError = message
+		}
+		r.ebpfHelperHealthMu.Lock()
+		r.ebpfHelperHealth.Sensor.Enabled = false
+		r.ebpfHelperHealth.Sensor.FallbackReason = message
+		r.ebpfHelperHealthMu.Unlock()
+		timer := time.NewTimer(2 * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
 	}
 }
 
@@ -732,7 +793,7 @@ func (r *Runtime) Status() Status {
 	if r.processNetwork != nil {
 		sourceCount++
 	}
-	if r.ebpfSensor != nil {
+	if r.ebpfSensor != nil || r.ebpfHelper != nil {
 		sourceCount++
 	}
 	var lastInventoryAt *time.Time
@@ -796,8 +857,14 @@ func (r *Runtime) Status() Status {
 		processNetworkStats = r.processNetwork.Stats()
 	}
 	ebpfHealth := ebpfsensor.Health{}
+	ebpfHelperQueueLoss := uint64(0)
 	if r.ebpfSensor != nil {
 		ebpfHealth = r.ebpfSensor.Health()
+	} else if r.ebpfHelper != nil {
+		r.ebpfHelperHealthMu.RLock()
+		ebpfHealth = r.ebpfHelperHealth.Sensor
+		ebpfHelperQueueLoss = r.ebpfHelperHealth.QueueDropped
+		r.ebpfHelperHealthMu.RUnlock()
 	} else if r.ebpfFallbackReason != "" {
 		ebpfHealth.FallbackReason = r.ebpfFallbackReason
 	}
@@ -849,6 +916,7 @@ func (r *Runtime) Status() Status {
 		EBPFThrottledEvents:      ebpfHealth.ThrottledEvents,
 		EBPFLastEventAt:          ebpfLastEventAt,
 		EBPFFallbackReason:       ebpfHealth.FallbackReason,
+		EBPFHelperQueueLoss:      ebpfHelperQueueLoss,
 		LastInventoryAt:          lastInventoryAt,
 		InventoryInterval:        r.cfg.Inventory.Interval,
 		TransportEnabled:         r.transportSender != nil,

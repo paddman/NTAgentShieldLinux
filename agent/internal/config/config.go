@@ -124,6 +124,16 @@ type EBPFSensor struct {
 	MaxEventsPerSec int  `json:"max_events_per_sec"`
 }
 
+// PrivilegeSeparation controls only fixed local Linux helper endpoints. Socket
+// paths are local configuration and are never accepted from telemetry/Central.
+type PrivilegeSeparation struct {
+	Enabled         bool   `json:"enabled"`
+	SensorSocket    string `json:"sensor_socket"`
+	ResponseSocket  string `json:"response_socket"`
+	MaxMessageBytes int    `json:"max_message_bytes"`
+	RequestTimeout  string `json:"request_timeout"`
+}
+
 // Detection controls the local deterministic detector. These settings only
 // affect alerting; they never authorize a containment or other state change.
 type Detection struct {
@@ -149,23 +159,24 @@ type Transport struct {
 }
 
 type Config struct {
-	AgentID        string         `json:"agent_id"`
-	TenantID       string         `json:"tenant_id"`
-	DataDir        string         `json:"data_dir"`
-	PollInterval   time.Duration  `json:"-"`
-	Poll           string         `json:"poll_interval"`
-	Sources        []Source       `json:"sources"`
-	NativeSources  []NativeSource `json:"native_sources"`
-	API            API            `json:"api"`
-	Tools          ToolPolicy     `json:"tools"`
-	AI             AI             `json:"ai"`
-	Detection      Detection      `json:"detection"`
-	Inventory      Inventory      `json:"inventory"`
-	ProcessGraph   ProcessGraph   `json:"process_graph"`
-	ProcessNetwork ProcessNetwork `json:"process_network"`
-	EBPFSensor     EBPFSensor     `json:"ebpf_sensor"`
-	Transport      Transport      `json:"transport"`
-	Central        Central        `json:"central"`
+	AgentID             string              `json:"agent_id"`
+	TenantID            string              `json:"tenant_id"`
+	DataDir             string              `json:"data_dir"`
+	PollInterval        time.Duration       `json:"-"`
+	Poll                string              `json:"poll_interval"`
+	Sources             []Source            `json:"sources"`
+	NativeSources       []NativeSource      `json:"native_sources"`
+	API                 API                 `json:"api"`
+	Tools               ToolPolicy          `json:"tools"`
+	AI                  AI                  `json:"ai"`
+	Detection           Detection           `json:"detection"`
+	Inventory           Inventory           `json:"inventory"`
+	ProcessGraph        ProcessGraph        `json:"process_graph"`
+	ProcessNetwork      ProcessNetwork      `json:"process_network"`
+	EBPFSensor          EBPFSensor          `json:"ebpf_sensor"`
+	PrivilegeSeparation PrivilegeSeparation `json:"privilege_separation"`
+	Transport           Transport           `json:"transport"`
+	Central             Central             `json:"central"`
 }
 
 func Default() Config {
@@ -216,6 +227,10 @@ func Default() Config {
 			Enabled:         true,
 			RingBufferBytes: 16 * 1024 * 1024,
 			MaxEventsPerSec: 20000,
+		},
+		PrivilegeSeparation: PrivilegeSeparation{
+			SensorSocket: "/run/ntagentshield-sensor/sensor.sock", ResponseSocket: "/run/ntagentshield-response/response.sock",
+			MaxMessageBytes: 256 * 1024, RequestTimeout: "5s",
 		},
 		Transport: Transport{
 			Enabled:            false,
@@ -336,6 +351,18 @@ func (c *Config) applyDefaults(configPath string) {
 	}
 	if c.EBPFSensor.MaxEventsPerSec <= 0 {
 		c.EBPFSensor.MaxEventsPerSec = 20000
+	}
+	if c.PrivilegeSeparation.SensorSocket == "" {
+		c.PrivilegeSeparation.SensorSocket = "/run/ntagentshield-sensor/sensor.sock"
+	}
+	if c.PrivilegeSeparation.ResponseSocket == "" {
+		c.PrivilegeSeparation.ResponseSocket = "/run/ntagentshield-response/response.sock"
+	}
+	if c.PrivilegeSeparation.MaxMessageBytes <= 0 {
+		c.PrivilegeSeparation.MaxMessageBytes = 256 * 1024
+	}
+	if c.PrivilegeSeparation.RequestTimeout == "" {
+		c.PrivilegeSeparation.RequestTimeout = "5s"
 	}
 	if c.Transport.CertFile == "" {
 		c.Transport.CertFile = "certs/client.crt"
@@ -557,6 +584,24 @@ func (c Config) Validate() error {
 		}
 		if c.EBPFSensor.MaxEventsPerSec < 100 || c.EBPFSensor.MaxEventsPerSec > 100000 {
 			return errors.New("ebpf_sensor.max_events_per_sec must be between 100 and 100000")
+		}
+	}
+	if c.PrivilegeSeparation.Enabled {
+		if !filepath.IsAbs(c.PrivilegeSeparation.SensorSocket) || !filepath.IsAbs(c.PrivilegeSeparation.ResponseSocket) {
+			return errors.New("privilege_separation socket paths must be absolute")
+		}
+		if c.PrivilegeSeparation.SensorSocket == c.PrivilegeSeparation.ResponseSocket {
+			return errors.New("sensor and response helper sockets must be distinct")
+		}
+		if c.PrivilegeSeparation.MaxMessageBytes < 4096 || c.PrivilegeSeparation.MaxMessageBytes > 1024*1024 {
+			return errors.New("privilege_separation.max_message_bytes must be between 4096 and 1048576")
+		}
+		timeout, err := time.ParseDuration(c.PrivilegeSeparation.RequestTimeout)
+		if err != nil {
+			return fmt.Errorf("invalid privilege_separation.request_timeout: %w", err)
+		}
+		if timeout < 100*time.Millisecond || timeout > time.Minute {
+			return errors.New("privilege_separation.request_timeout must be between 100ms and 1m")
 		}
 	}
 	if c.Detection.AuthFailureThreshold < 2 || c.Detection.AuthFailureThreshold > 100 {

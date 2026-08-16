@@ -15,6 +15,7 @@ The Go agent collects local operational and security telemetry, normalizes evide
 - Persistent Linux process graph using `/proc` start ticks to resist PID reuse, with boot-bound deterministic process GUIDs, parent correlation, cgroup/container context, capability metadata, and hash-chained lifecycle evidence.
 - Linux process-aware socket inventory that joins fixed `/proc/net` socket inodes to exact PID/start-ticks process identities, emitting bounded listening and connection evidence without shell access or response authority.
 - Linux CO-RE eBPF sensor with fixed tracepoints for process, TCP, file, privilege, module, and namespace activity; it reports health and falls back only to configured auditd/journald telemetry when BTF or capabilities are unavailable.
+- Linux privilege separation runs the Core as `ntagentshield-agent`, the fixed eBPF loader as `ntagentshield-sensor`, and signed typed response execution as `ntagentshield-response`. Bounded Unix sockets authenticate the exact peer with `SO_PEERCRED`; Core holds no Linux capabilities.
 - Deterministic detections for prompt injection in telemetry, encoded PowerShell, web-worker-to-shell execution, path traversal, high-risk SQL, security-control disabling, webroot script writes, and authentication bursts.
 - Offline Linux behavior pack for reverse shells, download-to-shell, drop-then-execute, temporary execution, systemd/cron/SSH/PAM/linker persistence, account/control/Agent tampering, sensitive credential access, container escape, and bounded mass-file modification behavior. Findings include English/Thai context, MITRE mappings, process evidence, and a typed response recommendation that never bypasses signed approval.
 - Code-security scanner for hard-coded secrets, TLS verification bypass, unsafe deserialization, command execution, SQL string concatenation, dynamic evaluation, public exposure, PHP web-shell chains, GitHub Actions trust-boundary mistakes, and remote scripts piped to shell.
@@ -253,7 +254,7 @@ The result must be denied because attacker-controlled evidence is not an operato
 ## Repository layout
 
 ```text
-cmd/                         Agent daemon, inventory CLI, operator CLI
+cmd/                         Core Agent, Linux helpers, inventory/operator CLIs
 internal/agent/              Runtime and event pipeline
 internal/inventory/          Native Windows/Linux asset inventory
 internal/collector/          Log collectors
@@ -263,6 +264,8 @@ internal/codescan/           Source-code security scanner
 internal/ai/                 Read-only OpenAI-compatible investigator
 internal/policy/             Action policy and exact-action approvals
 internal/tools/              Typed, allowlisted read-only tools
+internal/helperipc/          Bounded SO_PEERCRED-authenticated Linux IPC
+internal/sensoripc/          ACK-after-journal eBPF telemetry batches
 internal/store/              Hash-chained evidence journal
 config/                      Demo and OS configuration templates
 policies/                    Deterministic action policy
@@ -279,6 +282,8 @@ packaging/                   systemd and Windows service helpers
 - Inventory-delta detections for new services, listeners, software drift, and suspicious process ancestry.
 - Signed enrollment, mTLS policy distribution, and signed updates.
 - Production response broker for quarantine, process containment, and host isolation.
+
+Linux deployment permissions and capability boundaries are documented in [LINUX_PERMISSIONS.md](docs/LINUX_PERMISSIONS.md).
 
 ## Design relationship to Cline
 

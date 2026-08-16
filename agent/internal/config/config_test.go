@@ -105,6 +105,28 @@ func TestLoadValidatesNativeSources(t *testing.T) {
 	if !cfg.EBPFSensor.Enabled || cfg.EBPFSensor.RingBufferBytes != 16*1024*1024 || cfg.EBPFSensor.MaxEventsPerSec != 20000 {
 		t.Fatalf("eBPF sensor defaults were not applied: %#v", cfg.EBPFSensor)
 	}
+	if cfg.PrivilegeSeparation.SensorSocket != "/run/ntagentshield-sensor/sensor.sock" || cfg.PrivilegeSeparation.ResponseSocket != "/run/ntagentshield-response/response.sock" || cfg.PrivilegeSeparation.MaxMessageBytes != 256*1024 || cfg.PrivilegeSeparation.RequestTimeout != "5s" {
+		t.Fatalf("privilege-separation defaults were not applied: %#v", cfg.PrivilegeSeparation)
+	}
+}
+
+func TestLoadValidatesPrivilegeSeparationBounds(t *testing.T) {
+	directory := t.TempDir()
+	path := filepath.Join(directory, "config.json")
+	testCases := []string{
+		`{"poll_interval":"1s","api":{"enabled":false},"privilege_separation":{"enabled":true,"sensor_socket":"relative.sock","response_socket":"/run/response.sock","max_message_bytes":262144,"request_timeout":"5s"}}`,
+		`{"poll_interval":"1s","api":{"enabled":false},"privilege_separation":{"enabled":true,"sensor_socket":"/run/same.sock","response_socket":"/run/same.sock","max_message_bytes":262144,"request_timeout":"5s"}}`,
+		`{"poll_interval":"1s","api":{"enabled":false},"privilege_separation":{"enabled":true,"sensor_socket":"/run/sensor.sock","response_socket":"/run/response.sock","max_message_bytes":2097152,"request_timeout":"5s"}}`,
+		`{"poll_interval":"1s","api":{"enabled":false},"privilege_separation":{"enabled":true,"sensor_socket":"/run/sensor.sock","response_socket":"/run/response.sock","max_message_bytes":262144,"request_timeout":"10ms"}}`,
+	}
+	for index, content := range testCases {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil {
+			t.Fatalf("case %d: unsafe privilege-separation configuration was accepted", index)
+		}
+	}
 }
 
 func TestLoadAppliesAndValidatesDetectionSettings(t *testing.T) {

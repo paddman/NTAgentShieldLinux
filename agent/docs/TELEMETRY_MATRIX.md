@@ -15,7 +15,7 @@ Legend: **Now** implemented in the foundation, **Next** planned for near-term ag
 | Windows | ETW | Next | PowerShell, DNS, process/image, service-specific telemetry |
 | Linux | journald | Now | service, auth, privilege, kernel, and authentication-service events |
 | Linux | auditd | Now | exec, file, identity, privilege, SELinux, and audit-policy changes |
-| Linux | eBPF | Next | process, syscall, file, socket behavior with bounded overhead |
+| Linux | fixed CO-RE eBPF helper | Now | process, TCP, file, privilege, module, and namespace behavior with bounded overhead and auditd/journald fallback |
 | Web | IIS Failed Request Tracing | Next | exploit request-to-error correlation |
 | Web | Nginx/Apache error logs | Next | upstream failures, module/config anomalies |
 | Database | PostgreSQL + pgAudit | Next | role, extension, query and schema behavior |

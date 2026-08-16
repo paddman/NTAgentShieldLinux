@@ -57,6 +57,12 @@ service.stop(name, expected_binary_hash)
 config.apply_patch(path, expected_hash, patch, rollback_checkpoint)
 ```
 
+## Linux privileged response helper
+
+The Linux Core never executes a state-changing response when privilege separation is enabled. It fetches the exact signed lease over the existing mTLS/Ed25519 transport and passes that bundle to `ntagentshield-response` through the fixed `response.execute` Unix-socket method. Kernel peer credentials must match the configured unprivileged Core UID.
+
+The helper treats the IPC payload as untrusted until it independently verifies the response signer, digest, short lifetime, tenant/agent scope, proposer/approver metadata, and time ordering. It reconstructs the canonical action digest, evaluates the locally signed policy, validates the registered tool's exact typed arguments, and enters the crash-safe ledger before execution. Replayed action IDs return the stored terminal result; indeterminate actions fail closed. IPC cannot supply a tool implementation, shell, executable, free-form argument vector, policy, or approval.
+
 ## Automatic response
 
 Automatic response should begin with evidence-preservation actions, not aggressive containment. Candidate low-risk actions include increasing local telemetry, capturing a process tree, hashing referenced files, and creating a forensic checkpoint. Even these require resource limits and signed policy.

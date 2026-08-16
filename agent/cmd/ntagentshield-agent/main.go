@@ -9,6 +9,8 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
+	goruntime "runtime"
 	"syscall"
 	"time"
 
@@ -68,25 +70,39 @@ func main() {
 			fatal("initialize signed policy distribution", err)
 		}
 
-		responseRunner, err := responseexec.NewRunner(responseexec.RunnerOptions{
-			DataDir:           cfg.DataDir,
-			AgentID:           cfg.AgentID,
-			TenantID:          cfg.TenantID,
-			PolicyFile:        cfg.Tools.PolicyFile,
-			AllowedPaths:      cfg.Tools.AllowedPaths,
-			TransportEndpoint: cfg.Transport.Endpoint,
-			CertFile:          cfg.Transport.CertFile,
-			KeyFile:           cfg.Transport.KeyFile,
-			CAFile:            cfg.Transport.CAFile,
-			ServerName:        cfg.Transport.ServerName,
-			Timeout:           timeout,
-			Interval:          5 * time.Second,
-		})
+		var responseRunner interface {
+			Run(context.Context, *log.Logger)
+		}
+		if goruntime.GOOS == "linux" && cfg.PrivilegeSeparation.Enabled {
+			helperTimeout, parseErr := time.ParseDuration(cfg.PrivilegeSeparation.RequestTimeout)
+			if parseErr != nil {
+				fatal("initialize response helper timeout", parseErr)
+			}
+			responseRunner, err = responseexec.NewBrokerRunner(responseexec.BrokerRunnerOptions{
+				ClientOptions: responseexec.ClientOptions{
+					TransportEndpoint: cfg.Transport.Endpoint, AgentID: cfg.AgentID, TenantID: cfg.TenantID,
+					CertFile: cfg.Transport.CertFile, KeyFile: cfg.Transport.KeyFile, CAFile: cfg.Transport.CAFile,
+					ServerName: cfg.Transport.ServerName, TrustRootFile: filepath.Join(cfg.DataDir, "response-signing.pub"), Timeout: timeout,
+				},
+				HelperSocketPath: cfg.PrivilegeSeparation.ResponseSocket,
+				HelperMaxMessage: cfg.PrivilegeSeparation.MaxMessageBytes,
+				HelperTimeout:    helperTimeout,
+				Interval:         5 * time.Second,
+			})
+		} else {
+			responseRunner, err = responseexec.NewRunner(responseexec.RunnerOptions{
+				DataDir: cfg.DataDir, AgentID: cfg.AgentID, TenantID: cfg.TenantID,
+				PolicyFile: cfg.Tools.PolicyFile, AllowedPaths: cfg.Tools.AllowedPaths,
+				TransportEndpoint: cfg.Transport.Endpoint, CertFile: cfg.Transport.CertFile,
+				KeyFile: cfg.Transport.KeyFile, CAFile: cfg.Transport.CAFile,
+				ServerName: cfg.Transport.ServerName, Timeout: timeout, Interval: 5 * time.Second,
+			})
+		}
 		if err != nil {
 			fatal("initialize signed response broker", err)
 		}
 		go responseRunner.Run(ctx, logger)
-		logger.Printf("signed response broker enabled; crash-safe replay ledger is active")
+		logger.Printf("signed response broker enabled; privileged_helper=%t crash-safe replay ledger is active", goruntime.GOOS == "linux" && cfg.PrivilegeSeparation.Enabled)
 	}
 
 	if err := runtime.Run(ctx); err != nil {

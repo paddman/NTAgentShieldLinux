@@ -8,6 +8,8 @@ On Linux, the product uses bounded `/proc`, auditd/journald, and a fixed CO-RE e
 
 The Linux endpoint also evaluates an offline deterministic behavior pack covering execution, persistence, privilege escalation, defense evasion, credential access, container escape, command-and-control, and ransomware precursors. Short sequence correlations are explicitly memory- and time-bounded. Their typed response recommendations remain advisory until the existing signed policy and approval flow authorizes an exact action.
 
+Production Linux deployment separates the unprivileged evidence/detection Core from a telemetry-only eBPF helper and a signed typed-response helper. Kernel peer credentials and bounded local protocols prevent either helper socket from becoming a generic privileged command interface.
+
 ## Primary users
 
 - Organizations without a 24×7 SOC.

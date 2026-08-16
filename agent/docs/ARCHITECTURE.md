@@ -44,6 +44,10 @@ The Linux process-aware network inventory reads the fixed `/proc/net/{tcp,tcp6,u
 
 The Linux eBPF module embeds one reviewed CO-RE object with a fixed tracepoint allowlist. The unprivileged core receives ring-buffer records, rate-limits normalization, resolves a process only through the boot-time/PID graph identity, redacts before persistence, and sends the resulting evidence through the normal journal/detection path. The module has no control plane for BPF source, filters, attach points, commands, or response. A failed BTF/capability/load/attach check leaves the sensor disabled and records a health fallback reason; auditd/journald remain the only fallback telemetry sources.
 
+On hardened Linux deployments, three dedicated identities enforce the privilege boundary. `ntagentshield-agent` owns evidence, detection, redaction, mTLS, and outbox handling with an empty capability set. `ntagentshield-sensor` owns only the fixed embedded eBPF loader and a bounded telemetry queue. `ntagentshield-response` owns only signed typed response execution. Each helper listens in its own service-owned runtime directory and accepts only the configured Core UID verified from kernel `SO_PEERCRED` credentials.
+
+The local protocol is length-prefixed strict JSON with a fixed version, cryptographic request ID, method allowlist, issuance time, maximum message size, deadline, bounded replay cache, and metadata-only audit record. Sensor batches remain untrusted telemetry and are replayed until Core acknowledges them after event and finding journal writes. Response IPC carries the original signed lease—not a command—and the helper independently repeats Ed25519 verification, tenant/agent binding, action digest construction, local signed-policy evaluation, typed argument validation, and crash-safe ledger checks.
+
 ### Redaction
 
 Redaction occurs before persistence and before AI transfer. It handles bearer tokens, common secret assignments, private keys, payment-number patterns, and nested secret-like fields. Redaction is defense in depth, not a substitute for collecting the minimum necessary fields.

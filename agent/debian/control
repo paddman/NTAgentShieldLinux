@@ -1,0 +1,14 @@
+Source: ntagentshield-agent
+Section: admin
+Priority: optional
+Maintainer: NTAgentShield Security <poringhost@gmail.com>
+Build-Depends: debhelper-compat (= 13), golang-any (>= 2:1.23~)
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+
+Package: ntagentshield-agent
+Architecture: amd64 arm64
+Depends: ${shlibs:Depends}, ${misc:Depends}, systemd, nftables, auditd, acl, ca-certificates
+Description: Linux-first NTAgentShield endpoint EDR sensor and response agent
+ Installs an unprivileged Core Agent plus restricted eBPF telemetry and typed
+ signed-response helpers. It does not include a Central Console or generic shell.

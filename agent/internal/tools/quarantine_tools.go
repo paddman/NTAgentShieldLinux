@@ -167,6 +167,10 @@ func (t *FileQuarantine) Execute(_ context.Context, args map[string]interface{})
 		return nil, fmt.Errorf("commit quarantine file: %w", err)
 	}
 	committed = true
+	if err := verifyQuarantineContent(finalPath, digest, written); err != nil {
+		_ = os.Remove(finalPath)
+		return nil, fmt.Errorf("verify committed quarantine object: %w", err)
+	}
 	manifest := quarantineManifest{
 		Schema:         quarantineSchema,
 		QuarantineID:   quarantineID,
@@ -186,12 +190,17 @@ func (t *FileQuarantine) Execute(_ context.Context, args map[string]interface{})
 		_ = os.Remove(finalPath)
 		return nil, fmt.Errorf("remove original after quarantine copy: %w", err)
 	}
+	if _, err := os.Lstat(resolved); !errors.Is(err, os.ErrNotExist) {
+		return nil, errors.New("quarantine verification found the original path still present")
+	}
 	return map[string]interface{}{
 		"quarantine_id": quarantineID,
 		"original_path": resolved,
 		"sha256":        digest,
 		"size":          written,
 		"quarantined":   true,
+		"verified":      true,
+		"rollback":      "file.restore",
 	}, nil
 }
 
@@ -265,7 +274,12 @@ func (t *FileRestore) Execute(_ context.Context, args map[string]interface{}) (i
 	if written != manifest.Size || !strings.EqualFold(restoredHash, manifest.SHA256) {
 		return nil, errors.New("restored content does not match signed quarantine manifest")
 	}
-	_ = os.Chmod(resolved, os.FileMode(manifest.OriginalMode))
+	if err := os.Chmod(resolved, os.FileMode(manifest.OriginalMode)); err != nil {
+		return nil, fmt.Errorf("restore original file mode: %w", err)
+	}
+	if err := verifyQuarantineContent(resolved, manifest.SHA256, manifest.Size); err != nil {
+		return nil, fmt.Errorf("verify restored file: %w", err)
+	}
 	restoreCommitted = true
 	if err := os.Remove(manifest.QuarantinePath); err != nil {
 		return nil, fmt.Errorf("restored file is durable but quarantine object cleanup failed: %w", err)
@@ -278,7 +292,32 @@ func (t *FileRestore) Execute(_ context.Context, args map[string]interface{}) (i
 		"restored_path": resolved,
 		"sha256":        manifest.SHA256,
 		"restored":      true,
+		"verified":      true,
 	}, nil
+}
+
+func verifyQuarantineContent(path, expectedHash string, expectedSize int64) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() != expectedSize {
+		return errors.New("file type or size does not match signed metadata")
+	}
+	hasher := sha256.New()
+	written, err := io.Copy(hasher, file)
+	if err != nil {
+		return err
+	}
+	if written != expectedSize || !strings.EqualFold(hex.EncodeToString(hasher.Sum(nil)), expectedHash) {
+		return errors.New("file content does not match signed SHA-256 metadata")
+	}
+	return nil
 }
 
 func (t *FileRestore) resolveRestoreTarget(originalPath string) (string, error) {

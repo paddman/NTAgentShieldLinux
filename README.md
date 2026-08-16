@@ -55,6 +55,8 @@ flowchart LR
 - Linux process-aware socket inventory ที่ผูก `/proc/net` socket inode กับ process GUID จาก PID/start ticks แบบ bounded และไม่เดา ownership เมื่อ PID ถูก reuse
 - Linux CO-RE eBPF sensor สำหรับ process/TCP/file/privilege/module/namespace telemetry พร้อม health และ fallback เฉพาะ auditd/journald ที่ตั้งค่าไว้เมื่อ BTF หรือ capability ไม่พร้อม
 - Linux privilege separation แยก unprivileged Core, telemetry-only eBPF helper และ typed response helper ผ่าน Unix sockets ที่ตรวจ `SO_PEERCRED`, จำกัดขนาด/เวลา/replay และไม่ส่ง command text
+- Linux typed response สำหรับ terminate process/tree แบบป้องกัน PID reuse, host isolation, exact IP/port firewall และ allowlisted quarantine/restore โดยใช้ signed lease, local policy, crash-safe ledger และ verification หลังทำงาน
+- Debian/Ubuntu และ RPM packaging foundation พร้อม hardened systemd units, config preservation, dedicated identities/capabilities และ read-only `ntagentshield-doctor`
 - Parsers สำหรับ IIS W3C, Nginx combined, MySQL general log, Syslog, normalized JSON และ raw text
 - Deterministic detections สำหรับ prompt injection ใน telemetry, encoded PowerShell, web-worker-to-shell, path traversal, high-risk SQL, security-control disabling, webroot writes และ authentication bursts
 - Linux offline detection pack สำหรับ web-service shell, download-pipe-shell, reverse shell, drop-then-execute, temporary execution, persistence/privilege/control tampering, credential access, container escape และ bounded mass-file modification correlation พร้อมคำอธิบายไทย/อังกฤษและ typed response recommendation ที่ยังต้องผ่าน signed approval
@@ -272,7 +274,7 @@ CI ทดสอบ Python บน Linux และ Go Agent บน Linux/Windows �
 - Automatic client-certificate renewal และ operator-facing Agent revocation/fleet state
 - Signed policy distribution พร้อม version, rollback protection และ signed update
 - Disk-budget/retention policy และ signed bulk envelope สำหรับ high-EPS telemetry
-- Production response broker สำหรับ quarantine, process containment และ host isolation
+- เพิ่ม distribution/privileged integration matrix สำหรับ Linux response และ packaging
 - Multi-tenant fleet policy, central correlation และ customer reporting
 - Model evaluation และ adversarial prompt/tool-injection benchmark
 
@@ -288,5 +290,7 @@ CI ทดสอบ Python บน Linux และ Go Agent บน Linux/Windows �
 - [Agent threat model](agent/docs/THREAT_MODEL.md)
 - [Agent AI security](agent/docs/AI_SECURITY.md)
 - [Linux permissions and capabilities](agent/docs/LINUX_PERMISSIONS.md)
+- [Linux installation](agent/docs/LINUX_INSTALL.md)
+- [Linux Endpoint EDR demo](agent/docs/LINUX_EDR_DEMO.md)
 
 License: Apache-2.0

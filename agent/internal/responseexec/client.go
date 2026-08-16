@@ -111,10 +111,10 @@ func (c *Client) EnsureTrustRoot(ctx context.Context) error {
 		if err := os.MkdirAll(filepath.Dir(c.options.TrustRootFile), 0o700); err != nil {
 			return err
 		}
-		if err := os.WriteFile(c.options.TrustRootFile, []byte(payload.PublicKeyPEM), 0o600); err != nil {
+		if err := os.WriteFile(c.options.TrustRootFile, []byte(payload.PublicKeyPEM), 0o640); err != nil {
 			return fmt.Errorf("pin response signing trust root: %w", err)
 		}
-		return os.Chmod(c.options.TrustRootFile, 0o600)
+		return os.Chmod(c.options.TrustRootFile, 0o640)
 	}
 	if err != nil {
 		return fmt.Errorf("read pinned response signing trust root: %w", err)

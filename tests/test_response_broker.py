@@ -28,7 +28,7 @@ def test_response_action_requires_explicit_approval_before_dispatch(tmp_path) ->
             tenant_id="tenant-a",
             agent_id="agent-a",
             tool="process.terminate",
-            args={"pid": 4242},
+            args={"pid": 4242, "expected_start_time_ticks": 1001},
             reason="contain confirmed malicious process",
             requested_by="soc-proposer",
             ttl_seconds=300,
@@ -71,7 +71,7 @@ def test_response_result_is_terminal_and_identity_bound(tmp_path) -> None:
             tenant_id="tenant-a",
             agent_id="agent-a",
             tool="process.terminate",
-            args={"pid": 5000},
+            args={"pid": 5000, "expected_start_time_ticks": 1002},
             reason="contain",
             requested_by="proposer",
         )
@@ -121,7 +121,7 @@ def test_response_broker_rejects_unapproved_or_unknown_tool(tmp_path) -> None:
             tenant_id="tenant-a",
             agent_id="agent-a",
             tool="process.terminate",
-            args={"pid": 6000},
+            args={"pid": 6000, "expected_start_time_ticks": 1003},
             reason="contain",
             requested_by="operator",
         )
@@ -159,6 +159,81 @@ def test_response_broker_rejects_self_approval_and_invalid_firewall_args(tmp_pat
         with pytest.raises(ValueError, match="requester"):
             store.approve(action.action_id, "operator")
         assert store.approve(action.action_id, "security-approver").status == "approved"
+    finally:
+        store.close()
+
+
+def test_process_tree_response_requires_pid_reuse_identity(tmp_path) -> None:
+    store = ResponseBrokerStore(tmp_path / "ntshield.db")
+    try:
+        with pytest.raises(ValueError, match="expected_start_time_ticks"):
+            store.create_action(
+                tenant_id="tenant-a",
+                agent_id="agent-a",
+                tool="process.terminate_tree",
+                args={"pid": 7000},
+                reason="contain verified process tree",
+                requested_by="operator",
+            )
+        action = store.create_action(
+            tenant_id="tenant-a",
+            agent_id="agent-a",
+            tool="process.terminate_tree",
+            args={"pid": 7000, "expected_start_time_ticks": 987654},
+            reason="contain verified process tree",
+            requested_by="operator",
+        )
+        assert action.args == {"pid": 7000, "expected_start_time_ticks": 987654}
+        assert action.risk == "contain"
+    finally:
+        store.close()
+
+
+def test_response_broker_normalizes_all_linux_typed_actions(tmp_path) -> None:
+    store = ResponseBrokerStore(tmp_path / "ntshield.db")
+    try:
+        blocked = store.create_action(
+            tenant_id="tenant-a",
+            agent_id="agent-a",
+            tool="firewall.block",
+            args={"operation": "BLOCK", "remote_ip": "2001:0db8::1"},
+            reason="block exact incident address",
+            requested_by="operator",
+        )
+        assert blocked.args == {"operation": "block", "remote_ip": "2001:db8::1"}
+
+        quarantine = store.create_action(
+            tenant_id="tenant-a",
+            agent_id="agent-a",
+            tool="file.quarantine",
+            args={
+                "operation": "quarantine",
+                "path": "/var/log/suspicious.bin",
+                "expected_sha256": "A" * 64,
+            },
+            reason="quarantine exact hash-pinned file",
+            requested_by="operator",
+        )
+        assert quarantine.args["expected_sha256"] == "a" * 64
+
+        with pytest.raises(ValueError, match="bounded absolute Linux path"):
+            store.create_action(
+                tenant_id="tenant-a",
+                agent_id="agent-a",
+                tool="file.quarantine",
+                args={"operation": "quarantine", "path": "../../etc/shadow"},
+                reason="reject arbitrary relative path",
+                requested_by="operator",
+            )
+        with pytest.raises(ValueError, match="only operation"):
+            store.create_action(
+                tenant_id="tenant-a",
+                agent_id="agent-a",
+                tool="host.isolate",
+                args={"operation": "isolate", "command": "anything"},
+                reason="reject arbitrary containment input",
+                requested_by="operator",
+            )
     finally:
         store.close()
 

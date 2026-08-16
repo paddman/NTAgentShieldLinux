@@ -43,23 +43,71 @@ type commandRunner interface {
 
 type osCommandRunner struct{}
 
-func (osCommandRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
-	command := exec.CommandContext(ctx, name, args...)
-	output, err := command.CombinedOutput()
-	if err != nil {
-		return output, fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(output)))
+const (
+	maxNftOutputBytes = 1024 * 1024
+	maxNftScriptBytes = 64 * 1024
+)
+
+type boundedCommandOutput struct {
+	buffer bytes.Buffer
+	limit  int
+}
+
+func (b *boundedCommandOutput) Write(content []byte) (int, error) {
+	if len(content) > b.limit-b.buffer.Len() {
+		return 0, errors.New("nft output exceeded fixed safety bound")
 	}
-	return output, nil
+	return b.buffer.Write(content)
+}
+
+func (osCommandRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	if err := validateNftInvocation(name, args, ""); err != nil {
+		return nil, err
+	}
+	command := exec.CommandContext(ctx, name, args...)
+	output := &boundedCommandOutput{limit: maxNftOutputBytes}
+	command.Stdout, command.Stderr = output, output
+	err := command.Run()
+	if err != nil {
+		return output.buffer.Bytes(), fmt.Errorf("nft typed invocation failed: %w: %s", err, strings.TrimSpace(output.buffer.String()))
+	}
+	return output.buffer.Bytes(), nil
 }
 
 func (osCommandRunner) RunInput(ctx context.Context, input, name string, args ...string) ([]byte, error) {
+	if err := validateNftInvocation(name, args, input); err != nil {
+		return nil, err
+	}
 	command := exec.CommandContext(ctx, name, args...)
 	command.Stdin = strings.NewReader(input)
-	output, err := command.CombinedOutput()
+	output := &boundedCommandOutput{limit: maxNftOutputBytes}
+	command.Stdout, command.Stderr = output, output
+	err := command.Run()
 	if err != nil {
-		return output, fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(output)))
+		return output.buffer.Bytes(), fmt.Errorf("nft typed invocation failed: %w: %s", err, strings.TrimSpace(output.buffer.String()))
 	}
-	return output, nil
+	return output.buffer.Bytes(), nil
+}
+
+func validateNftInvocation(name string, args []string, input string) error {
+	if name != "nft" {
+		return errors.New("Linux containment runner only permits the fixed nft executable")
+	}
+	if len(args) == 0 || len(args) > 16 {
+		return errors.New("nft typed argument count is outside the fixed bound")
+	}
+	for _, argument := range args {
+		if len(argument) == 0 || len(argument) > 256 || strings.ContainsAny(argument, "\x00\r\n") {
+			return errors.New("nft typed argument is invalid")
+		}
+	}
+	if len(input) > maxNftScriptBytes {
+		return errors.New("generated nft script exceeds fixed safety bound")
+	}
+	if input != "" && !(len(args) == 2 && args[0] == "-f" && args[1] == "-") {
+		return errors.New("nft input is allowed only for a generated stdin ruleset")
+	}
+	return nil
 }
 
 type controlTarget struct {

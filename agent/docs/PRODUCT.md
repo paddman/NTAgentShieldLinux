@@ -10,6 +10,8 @@ The Linux endpoint also evaluates an offline deterministic behavior pack coverin
 
 Production Linux deployment separates the unprivileged evidence/detection Core from a telemetry-only eBPF helper and a signed typed-response helper. Kernel peer credentials and bounded local protocols prevent either helper socket from becoming a generic privileged command interface.
 
+Linux response supports verified PID/start-ticks process termination and bounded tree termination, reversible host isolation, exact-IP firewall block/unblock, owned nftables port open/close, and allowlisted signed-manifest quarantine/restore. Debian/Ubuntu and RPM foundations preserve configuration and rely on signed repository/package verification; there is no unsigned self-updater.
+
 ## Primary users
 
 - Organizations without a 24×7 SOC.
@@ -48,7 +50,7 @@ Automatically perform low-risk evidence preservation or monitoring actions defin
 
 ### Incident
 
-Apply pre-approved containment under narrowly defined high-confidence conditions. This mode requires a separate privileged response broker and is planned.
+Apply an exact operator-approved, short-lived signed containment lease through the separate Linux response helper. Fully automatic incident response under pre-policy remains planned and is not enabled by a Finding or AI output.
 
 ## Product non-goals
 

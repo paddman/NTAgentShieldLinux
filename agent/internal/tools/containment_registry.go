@@ -20,6 +20,7 @@ func NewResponseRegistry(policyPath string, options ContainmentOptions) (*Regist
 		return nil, err
 	}
 	for _, tool := range []Tool{
+		ProcessTerminateTree{},
 		HostContainment{backend: backend},
 		FirewallContainment{backend: backend},
 		FirewallPortContainment{backend: backend},

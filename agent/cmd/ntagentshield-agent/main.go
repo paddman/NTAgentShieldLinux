@@ -82,7 +82,7 @@ func main() {
 				ClientOptions: responseexec.ClientOptions{
 					TransportEndpoint: cfg.Transport.Endpoint, AgentID: cfg.AgentID, TenantID: cfg.TenantID,
 					CertFile: cfg.Transport.CertFile, KeyFile: cfg.Transport.KeyFile, CAFile: cfg.Transport.CAFile,
-					ServerName: cfg.Transport.ServerName, TrustRootFile: filepath.Join(cfg.DataDir, "response-signing.pub"), Timeout: timeout,
+					ServerName: cfg.Transport.ServerName, TrustRootFile: filepath.Join(cfg.DataDir, "trust", "response-signing.pub"), Timeout: timeout,
 				},
 				HelperSocketPath: cfg.PrivilegeSeparation.ResponseSocket,
 				HelperMaxMessage: cfg.PrivilegeSeparation.MaxMessageBytes,

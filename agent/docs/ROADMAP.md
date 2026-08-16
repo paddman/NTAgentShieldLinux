@@ -23,7 +23,7 @@ Status: **foundation implemented**
 
 ## PR 2: Native asset inventory and endpoint telemetry
 
-Status: **Linux CO-RE eBPF, offline detection pack, and three-process privilege separation implemented; remaining collectors planned**
+Status: **Linux CO-RE eBPF, offline detection pack, three-process privilege separation, typed response, and packaging foundation implemented; remaining collectors planned**
 
 - Windows Event Log and Sysmon collectors;
 - Linux journald and auditd collectors;
@@ -83,10 +83,13 @@ Foundation read-only AI client exists. Planned:
 
 ## PR 8: Privileged response broker
 
-- separate service identity and OS permissions;
-- Windows/Linux containment adapters;
-- dry-run, exact approval, audit, verification, rollback;
-- emergency kill switch and action budget.
+Status: **Linux foundation implemented; Windows response remains outside the Linux-first change set**
+
+- separate Linux service identity and narrow capability bounding set;
+- signed typed Linux process, nftables, isolation, and quarantine adapters;
+- exact approval, local signed-policy recheck, crash-safe ledger, verification, and supported rollback;
+- Debian/RPM foundations, hardened systemd units, and read-only Linux doctor;
+- planned: emergency kill switch, global action budget, and optional privileged distribution integration tests.
 
 ## PR 9: Unknown-threat hunter
 

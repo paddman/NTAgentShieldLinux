@@ -16,6 +16,8 @@ The Go agent collects local operational and security telemetry, normalizes evide
 - Linux process-aware socket inventory that joins fixed `/proc/net` socket inodes to exact PID/start-ticks process identities, emitting bounded listening and connection evidence without shell access or response authority.
 - Linux CO-RE eBPF sensor with fixed tracepoints for process, TCP, file, privilege, module, and namespace activity; it reports health and falls back only to configured auditd/journald telemetry when BTF or capabilities are unavailable.
 - Linux privilege separation runs the Core as `ntagentshield-agent`, the fixed eBPF loader as `ntagentshield-sensor`, and signed typed response execution as `ntagentshield-response`. Bounded Unix sockets authenticate the exact peer with `SO_PEERCRED`; Core holds no Linux capabilities.
+- Verified Linux response supports PID/start-ticks-bound process terminate/tree, owned nftables host/IP/port containment, and allowlisted SHA-256-verified quarantine/restore. The helper independently validates the signed lease and local policy and records a crash-safe ledger; no command string or generic shell is accepted.
+- Debian/Ubuntu and RPM packaging foundations install hardened systemd units, dedicated identities/capabilities, configuration-preserving upgrades, separated response state, and the bounded read-only `ntagentshield-doctor` deployment check.
 - Deterministic detections for prompt injection in telemetry, encoded PowerShell, web-worker-to-shell execution, path traversal, high-risk SQL, security-control disabling, webroot script writes, and authentication bursts.
 - Offline Linux behavior pack for reverse shells, download-to-shell, drop-then-execute, temporary execution, systemd/cron/SSH/PAM/linker persistence, account/control/Agent tampering, sensitive credential access, container escape, and bounded mass-file modification behavior. Findings include English/Thai context, MITRE mappings, process evidence, and a typed response recommendation that never bypasses signed approval.
 - Code-security scanner for hard-coded secrets, TLS verification bypass, unsafe deserialization, command execution, SQL string concatenation, dynamic evaluation, public exposure, PHP web-shell chains, GitHub Actions trust-boundary mistakes, and remote scripts piped to shell.
@@ -67,7 +69,7 @@ Native Inventory / Log / Event / Code / HTTP ingest
                                |                           |
                                v                           v
                      Read-only AI Investigator      Policy + Typed Tools
-                     (no tools, no actions)         (observe-only today)
+                     (no tools, no actions)         (signed approval only)
 ```
 
 ## Quick start
@@ -281,9 +283,10 @@ packaging/                   systemd and Windows service helpers
 - Tune Linux behavior correlations and expand optional privileged integration coverage across supported distributions.
 - Inventory-delta detections for new services, listeners, software drift, and suspicious process ancestry.
 - Signed enrollment, mTLS policy distribution, and signed updates.
-- Production response broker for quarantine, process containment, and host isolation.
+- Expand optional privileged Linux response/package integration coverage across supported distributions.
 
 Linux deployment permissions and capability boundaries are documented in [LINUX_PERMISSIONS.md](docs/LINUX_PERMISSIONS.md).
+See also [Linux installation](docs/LINUX_INSTALL.md) and the [Linux Endpoint EDR demo](docs/LINUX_EDR_DEMO.md).
 
 ## Design relationship to Cline
 

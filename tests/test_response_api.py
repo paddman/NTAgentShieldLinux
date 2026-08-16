@@ -63,7 +63,7 @@ def _configured_app(tmp_path):
             tenant_id="tenant-a",
             agent_id="agent-a",
             tool="process.terminate",
-            args={"pid": 4242},
+            args={"pid": 4242, "expected_start_time_ticks": 1001},
             reason="contain",
             requested_by="proposer",
         )

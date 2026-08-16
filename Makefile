@@ -24,7 +24,7 @@ docker:
 	docker compose up --build
 
 agent:
-	cd agent && go build ./cmd/ntagentshield-agent ./cmd/ntagentshieldctl ./cmd/ntagentshield-inventory
+	cd agent && go build ./cmd/...
 
 agent-test:
 	cd agent && go test ./...

@@ -41,7 +41,7 @@ Only deterministic policy decides whether a typed action may run. Model output i
 
 ### Privilege boundary
 
-The foundation has read-only tools. Future response runs in a separate broker with minimum OS rights. The AI process does not inherit broker privileges.
+The Core and AI have no Linux capabilities. Linux response runs in a separate helper with minimum OS rights and accepts only fixed typed requests carrying the original signed lease. The helper independently checks signature, tenant/agent binding, exact digest, expiry, replay/idempotency ledger, and local signed policy. The AI process does not inherit helper privileges or receive its socket protocol as a tool.
 
 ### Tenant boundary
 
@@ -72,8 +72,10 @@ Every event, finding, policy, action, model request, and audit record must carry
 - Linux eBPF is restricted to a fixed embedded CO-RE tracepoint object. The loader requires kernel BTF and narrow telemetry capabilities; it rejects all remote programs, filters, and attach-point input. A failure falls back only to configured auditd/journald collectors, never a shell. Windows ETW remains outside this Linux-first work.
 - Linux detections consume telemetry only as untrusted evidence. Stateful rules have fixed TTL/cardinality/path limits and deterministic eviction, preventing attacker-controlled event volume from creating unbounded correlation state. A finding's typed response name is advisory metadata and cannot create an approval, lease, action argument, or execution request.
 - Linux helper sockets use separate service-owned runtime directories, restrictive modes, kernel `SO_PEERCRED` UID validation, strict fixed-method schemas, deadlines, bounded frame sizes, cryptographic request IDs, replay windows, and metadata-only audit logs. The sensor helper can emit evidence only. The response helper accepts only an already signed lease and repeats all authorization checks locally; compromising the unprivileged Core alone does not grant a raw privileged command channel.
+- Linux process response binds the requested PID to `/proc/<pid>/stat` start ticks before every signal and refuses protected Agent processes. nftables response touches only signed NTAgentShield-owned fixed tables, uses typed IP/protocol/direction/port values, and verifies read-back state. Quarantine resolves a local allowlist, refuses overwrite/symlink escape, signs its manifest, and verifies SHA-256 after durable copy.
+- Debian/RPM installation relies on the distribution package/repository signature chain and deliberately provides no unsigned self-updater. Configuration is preserved across upgrades; private response state is separated from Core evidence and trust pins.
 - Detection rules are compiled into the binary and not signed separately.
-- No privileged response broker exists yet.
+- A crash after an operating-system mutation but before ledger finalization leaves the action `indeterminate` and requires operator investigation; the helper fails closed rather than replaying it automatically.
 - AI output is redacted with the same general redactor but requires stronger output DLP before production.
 - Lexical code scanning lacks full interprocedural data flow.
 

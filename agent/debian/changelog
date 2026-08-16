@@ -1,0 +1,5 @@
+ntagentshield-agent (0.1.0-1) unstable; urgency=medium
+
+  * Add Linux-first sensor, typed response, systemd, and package foundation.
+
+ -- NTAgentShield Security <poringhost@gmail.com>  Sun, 16 Aug 2026 12:00:00 +0700

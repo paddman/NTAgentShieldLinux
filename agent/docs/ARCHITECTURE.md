@@ -76,9 +76,9 @@ Tools declare canonical risk. The policy denies generic command tools, caps acti
 
 The local API binds to loopback, uses a generated bearer token, and exposes only health, status, and event ingestion. Remote event payloads are forcibly marked `untrusted_network`. No command or tool endpoint exists.
 
-## Planned privilege separation
+## Linux typed response boundary
 
-Production state-changing response will use a separate privileged broker:
+Linux state-changing response runs only in the separate restricted helper:
 
 ```text
 Unprivileged Agent / Investigator
@@ -91,12 +91,14 @@ Deterministic Policy Gate
               v
 Privileged Response Broker
               |
-    bounded OS-specific adapter
+    bounded Linux adapter
               v
 Verify outcome + append audit + rollback
 ```
 
-The investigator process should remain unprivileged. Only the broker owns narrow OS permissions.
+The helper supports only `process.terminate`, `process.terminate_tree`, `host.isolate`/release, exact IP block/unblock, typed port open/close, and allowlisted file quarantine/restore. Process actions bind PID to `/proc` start ticks to reject PID reuse. nftables actions modify only signed NTAgentShield-owned tables through fixed arguments and verify kernel state after each change. Quarantine objects and manifests are SHA-256 verified and locally signed. The investigator remains unprivileged and has no path to this helper; every request must be an approved, short-lived, tenant/agent-bound signed lease.
+
+Private response identity, crash-safe ledger, quarantine objects, and containment ownership live under `/var/lib/ntagentshield-response`. The response helper has read-only traversal to the Core-owned public signing pin under `/var/lib/ntagentshield/trust`, but cannot replace it.
 
 ## Control-plane integration
 

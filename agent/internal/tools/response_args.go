@@ -57,3 +57,29 @@ func exactPortArg(args map[string]interface{}) (int, error) {
 		return 0, errors.New("port must be an exact integer between 1 and 65535")
 	}
 }
+
+func exactUint64Arg(args map[string]interface{}, name string) (uint64, error) {
+	value, ok := args[name]
+	if !ok {
+		return 0, fmt.Errorf("%s is required", name)
+	}
+	switch typed := value.(type) {
+	case uint64:
+		if typed == 0 {
+			return 0, fmt.Errorf("%s must be a positive integer", name)
+		}
+		return typed, nil
+	case int:
+		if typed <= 0 {
+			return 0, fmt.Errorf("%s must be a positive integer", name)
+		}
+		return uint64(typed), nil
+	case float64:
+		if math.IsNaN(typed) || math.IsInf(typed, 0) || math.Trunc(typed) != typed || typed < 1 || typed > 9007199254740991 {
+			return 0, fmt.Errorf("%s must be an exact positive integer", name)
+		}
+		return uint64(typed), nil
+	default:
+		return 0, fmt.Errorf("%s must be an exact integer", name)
+	}
+}

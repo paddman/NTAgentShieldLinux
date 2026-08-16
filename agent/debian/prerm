@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+
+if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
+    systemctl stop ntagentshield-agent.service ntagentshield-sensor.service ntagentshield-response.service >/dev/null 2>&1 || true
+    systemctl disable ntagentshield-agent.service ntagentshield-sensor.service ntagentshield-response.service >/dev/null 2>&1 || true
+fi

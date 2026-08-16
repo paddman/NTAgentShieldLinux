@@ -19,12 +19,18 @@ build:
 	mkdir -p bin
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/ntagentshield-agent ./cmd/ntagentshield-agent
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/ntagentshieldctl ./cmd/ntagentshieldctl
+	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/ntagentshield-sensor ./cmd/ntagentshield-sensor
+	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/ntagentshield-response ./cmd/ntagentshield-response
+	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/ntagentshield-doctor ./cmd/ntagentshield-doctor
 
 cross:
 	mkdir -p dist
 	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/ntagentshield-agent-linux-amd64 ./cmd/ntagentshield-agent
 	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/ntagentshield-agent-windows-amd64.exe ./cmd/ntagentshield-agent
 	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/ntagentshieldctl-linux-amd64 ./cmd/ntagentshieldctl
+	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/ntagentshield-sensor-linux-amd64 ./cmd/ntagentshield-sensor
+	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/ntagentshield-response-linux-amd64 ./cmd/ntagentshield-response
+	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/ntagentshield-doctor-linux-amd64 ./cmd/ntagentshield-doctor
 	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/ntagentshieldctl-windows-amd64.exe ./cmd/ntagentshieldctl
 
 demo:

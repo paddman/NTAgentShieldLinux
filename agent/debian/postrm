@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+systemctl daemon-reload >/dev/null 2>&1 || true
+if [ "$1" = purge ]; then
+    rm -f /etc/ntagentshield/agent.json /etc/ntagentshield/policies/default-policy.json
+    rmdir /etc/ntagentshield/policies /etc/ntagentshield >/dev/null 2>&1 || true
+fi
+# Evidence, identity, quarantine, containment, and response ledgers under
+# /var/lib/ntagentshield and /var/lib/ntagentshield-response are deliberately
+# retained for forensic recovery.

@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+
+getent group ntagentshield-ipc >/dev/null 2>&1 || addgroup --system ntagentshield-ipc
+for account in ntagentshield-agent ntagentshield-sensor ntagentshield-response; do
+    getent passwd "$account" >/dev/null 2>&1 || adduser --system --no-create-home --disabled-login --group "$account"
+done
+adduser ntagentshield-agent ntagentshield-ipc >/dev/null
+
+install -d -o ntagentshield-agent -g ntagentshield-agent -m 0700 /var/lib/ntagentshield
+setfacl -m u:ntagentshield-response:--x /var/lib/ntagentshield
+install -d -o ntagentshield-agent -g ntagentshield-ipc -m 2750 /var/lib/ntagentshield/trust
+install -d -o ntagentshield-response -g ntagentshield-response -m 0700 /var/lib/ntagentshield-response
+chown root:ntagentshield-ipc /etc/ntagentshield
+chmod 0750 /etc/ntagentshield
+chmod 0640 /etc/ntagentshield/agent.json /etc/ntagentshield/policies/default-policy.json
+setfacl -m u:ntagentshield-agent:r /etc/ntagentshield/agent.json /etc/ntagentshield/policies/default-policy.json
+setfacl -m u:ntagentshield-sensor:r /etc/ntagentshield/agent.json
+setfacl -m u:ntagentshield-response:r /etc/ntagentshield/agent.json /etc/ntagentshield/policies/default-policy.json
+
+systemctl daemon-reload
+if [ "$1" = configure ]; then
+    systemctl enable ntagentshield-sensor.service ntagentshield-response.service ntagentshield-agent.service >/dev/null
+fi

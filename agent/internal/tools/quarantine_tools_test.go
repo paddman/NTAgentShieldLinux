@@ -40,6 +40,9 @@ func TestFileQuarantineAndRestoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := resultAny.(map[string]interface{})
+	if result["verified"] != true || result["rollback"] != "file.restore" {
+		t.Fatalf("quarantine did not report verified rollback metadata: %#v", result)
+	}
 	quarantineID := result["quarantine_id"].(string)
 	if _, err := os.Stat(source); !os.IsNotExist(err) {
 		t.Fatalf("original should be removed after quarantine, err=%v", err)
@@ -48,8 +51,12 @@ func TestFileQuarantineAndRestoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := restore.Execute(context.Background(), map[string]interface{}{"quarantine_id": quarantineID}); err != nil {
+	restoreResult, err := restore.Execute(context.Background(), map[string]interface{}{"quarantine_id": quarantineID})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if restoreResult.(map[string]interface{})["verified"] != true {
+		t.Fatalf("restore was not verified: %#v", restoreResult)
 	}
 	restored, err := os.ReadFile(source)
 	if err != nil {

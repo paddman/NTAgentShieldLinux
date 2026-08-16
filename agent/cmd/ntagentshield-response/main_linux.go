@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"os/user"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -18,12 +19,14 @@ import (
 	"github.com/paddman/NTAgentShield/internal/buildinfo"
 	"github.com/paddman/NTAgentShield/internal/config"
 	"github.com/paddman/NTAgentShield/internal/helperipc"
+	"github.com/paddman/NTAgentShield/internal/identity"
 	"github.com/paddman/NTAgentShield/internal/responseexec"
 )
 
 func main() {
 	configPath := flag.String("config", "/etc/ntagentshield/agent.json", "path to local Agent JSON configuration")
 	allowedUser := flag.String("allow-user", "ntagentshield-agent", "exact unprivileged core user allowed by SO_PEERCRED")
+	stateDir := flag.String("state-dir", "/var/lib/ntagentshield-response", "restricted response ledger and containment state directory")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	if *showVersion {
@@ -45,10 +48,18 @@ func main() {
 	if err != nil {
 		fatal("parse helper timeout", err)
 	}
+	if err := os.MkdirAll(*stateDir, 0o700); err != nil {
+		fatal("create response state directory", err)
+	}
+	_, responseKey, err := identity.Ensure(*stateDir)
+	if err != nil {
+		fatal("initialize response state identity", err)
+	}
 	executor, err := responseexec.NewLocalExecutor(responseexec.ExecutorOptions{
-		DataDir: cfg.DataDir, AgentID: cfg.AgentID, TenantID: cfg.TenantID,
+		DataDir: *stateDir, AgentID: cfg.AgentID, TenantID: cfg.TenantID,
 		PolicyFile: cfg.Tools.PolicyFile, AllowedPaths: cfg.Tools.AllowedPaths,
-		ControlEndpoint: cfg.Transport.Endpoint, IdentityKeyFile: cfg.Transport.KeyFile,
+		ControlEndpoint: cfg.Transport.Endpoint, IdentityKeyFile: responseKey,
+		TrustRootFile: filepath.Join(cfg.DataDir, "trust", "response-signing.pub"),
 	})
 	if err != nil {
 		fatal("initialize privileged response executor", err)

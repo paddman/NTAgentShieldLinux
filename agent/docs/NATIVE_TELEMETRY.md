@@ -15,6 +15,8 @@ Native telemetry is evidence, not instruction.
 - Each command has a timeout and bounded output.
 - Cursor files are local state, not model context.
 
+The read-only `ntagentshield-doctor` command checks kernel/BTF availability, auditd and journald access, nftables, current capabilities, filesystem modes, mTLS certificate validity and Control Plane connectivity, plus outbox health. It runs only fixed probes with timeouts and bounded output; it does not install packages, change permissions, load eBPF, mutate the outbox, or run a shell.
+
 ## At-least-once evidence delivery
 
 Each source returns a batch plus a proposed cursor. Runtime processing follows this order:

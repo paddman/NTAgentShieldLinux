@@ -1,0 +1,21 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	$(MAKE) build
+
+override_dh_auto_test:
+	go test ./...
+
+override_dh_auto_install:
+	install -D -m 0755 bin/ntagentshield-agent debian/ntagentshield-agent/usr/bin/ntagentshield-agent
+	install -D -m 0755 bin/ntagentshield-sensor debian/ntagentshield-agent/usr/bin/ntagentshield-sensor
+	install -D -m 0755 bin/ntagentshield-response debian/ntagentshield-agent/usr/bin/ntagentshield-response
+	install -D -m 0755 bin/ntagentshield-doctor debian/ntagentshield-agent/usr/bin/ntagentshield-doctor
+	install -D -m 0644 packaging/systemd/ntagentshield-agent.service debian/ntagentshield-agent/lib/systemd/system/ntagentshield-agent.service
+	install -D -m 0644 packaging/systemd/ntagentshield-sensor.service debian/ntagentshield-agent/lib/systemd/system/ntagentshield-sensor.service
+	install -D -m 0644 packaging/systemd/ntagentshield-response.service debian/ntagentshield-agent/lib/systemd/system/ntagentshield-response.service
+	install -D -m 0640 config/linux.example.json debian/ntagentshield-agent/etc/ntagentshield/agent.json
+	install -D -m 0640 policies/default-policy.json debian/ntagentshield-agent/etc/ntagentshield/policies/default-policy.json

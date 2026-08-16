@@ -47,7 +47,7 @@ func NewRunner(options RunnerOptions) (*Runner, error) {
 	if options.Interval <= 0 {
 		options.Interval = 5 * time.Second
 	}
-	trustRoot := filepath.Join(options.DataDir, "response-signing.pub")
+	trustRoot := filepath.Join(options.DataDir, "trust", "response-signing.pub")
 	client, err := NewClient(ClientOptions{
 		TransportEndpoint: options.TransportEndpoint,
 		AgentID:           options.AgentID,

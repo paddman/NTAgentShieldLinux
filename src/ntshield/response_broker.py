@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import ipaddress
 import json
 import os
+import re
 import sqlite3
 import threading
 from dataclasses import dataclass
@@ -19,6 +21,7 @@ RESPONSE_SCHEMA = "ntshield-response/v1"
 
 RESPONSE_TOOL_RISK: dict[str, str] = {
     "process.terminate": "contain",
+    "process.terminate_tree": "contain",
     "host.isolate": "contain",
     "file.quarantine": "contain",
     "firewall.block": "contain",
@@ -31,8 +34,80 @@ TERMINAL_STATUSES = {"succeeded", "rejected", "failed", "expired"}
 def _normalize_response_args(tool: str, args: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(args, dict):
         raise ValueError("response args must be a JSON object")
+    if tool in {"process.terminate", "process.terminate_tree"}:
+        if set(args) != {"pid", "expected_start_time_ticks"}:
+            raise ValueError(f"{tool} args must contain only pid and expected_start_time_ticks")
+        pid = args["pid"]
+        start_ticks = args["expected_start_time_ticks"]
+        if isinstance(pid, bool) or not isinstance(pid, int) or not 5 <= pid <= 2_147_483_647:
+            raise ValueError(f"{tool} pid must be an integer between 5 and 2147483647")
+        if isinstance(start_ticks, bool) or not isinstance(start_ticks, int) or not 1 <= start_ticks <= 9_007_199_254_740_991:
+            raise ValueError(f"{tool} expected_start_time_ticks must be an exact positive integer")
+        return {"pid": pid, "expected_start_time_ticks": start_ticks}
+    if tool == "host.isolate":
+        if set(args) != {"operation"}:
+            raise ValueError("host.isolate args must contain only operation")
+        operation = args["operation"]
+        if not isinstance(operation, str) or operation.strip().lower() not in {
+            "isolate",
+            "release",
+        }:
+            raise ValueError("host.isolate operation must be isolate or release")
+        return {"operation": operation.strip().lower()}
+    if tool == "firewall.block":
+        if set(args) != {"operation", "remote_ip"}:
+            raise ValueError("firewall.block args must contain only operation and remote_ip")
+        operation = args["operation"]
+        if not isinstance(operation, str) or operation.strip().lower() not in {
+            "block",
+            "unblock",
+        }:
+            raise ValueError("firewall.block operation must be block or unblock")
+        try:
+            address = ipaddress.ip_address(args["remote_ip"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError("firewall.block remote_ip must be one exact IP address") from exc
+        return {"operation": operation.strip().lower(), "remote_ip": str(address)}
+    if tool == "file.quarantine":
+        operation = args.get("operation")
+        if not isinstance(operation, str) or operation.strip().lower() not in {
+            "quarantine",
+            "restore",
+        }:
+            raise ValueError("file.quarantine operation must be quarantine or restore")
+        operation = operation.strip().lower()
+        if operation == "restore":
+            if set(args) != {"operation", "quarantine_id"}:
+                raise ValueError("file restore args must contain only operation and quarantine_id")
+            quarantine_id = args["quarantine_id"]
+            if not isinstance(quarantine_id, str) or not re.fullmatch(
+                r"q_[a-fA-F0-9]{16}_[a-fA-F0-9]{16}", quarantine_id.strip()
+            ):
+                raise ValueError("file restore quarantine_id format is invalid")
+            return {"operation": operation, "quarantine_id": quarantine_id.strip().lower()}
+        if not {"operation", "path"} <= set(args) <= {
+            "operation",
+            "path",
+            "expected_sha256",
+        }:
+            raise ValueError("file quarantine args must contain operation, path, and optional expected_sha256")
+        path = args["path"]
+        if (
+            not isinstance(path, str)
+            or not path.startswith("/")
+            or "\x00" in path
+            or len(path.encode("utf-8")) > 4096
+        ):
+            raise ValueError("file quarantine path must be a bounded absolute Linux path")
+        normalized: dict[str, Any] = {"operation": operation, "path": path}
+        if "expected_sha256" in args:
+            digest = args["expected_sha256"]
+            if not isinstance(digest, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", digest):
+                raise ValueError("file quarantine expected_sha256 format is invalid")
+            normalized["expected_sha256"] = digest.lower()
+        return normalized
     if tool != "firewall.port":
-        return dict(args)
+        raise ValueError(f"unsupported response argument schema for {tool}")
     if set(args) != {"operation", "protocol", "direction", "port"}:
         raise ValueError("firewall.port args must contain only operation, protocol, direction, and port")
     operation = args["operation"]
